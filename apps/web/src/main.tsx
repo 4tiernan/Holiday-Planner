@@ -7,7 +7,7 @@ import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-r
 import { ApiError } from './api.ts';
 import { Button, ErrorText, Loading, tab } from './components/ui.tsx';
 import { Account } from './features/Account.tsx';
-import { InvitePage, Login, Register } from './features/Auth.tsx';
+import { InvitePage, JoinPage, Login, Register } from './features/Auth.tsx';
 import { MoreView } from './features/Trip.tsx';
 import { Trips } from './features/Trips.tsx';
 import { Banners, registerServiceWorker } from './offline/Banners.tsx';
@@ -68,6 +68,7 @@ function App() {
   return (
     <Routes>
       <Route path="/invite" element={<InvitePage user={user} />} />
+      <Route path="/join" element={<JoinPage user={user} />} />
       {user && <Route path="/trips/:tripId/print/:view" element={<PrintPage />} />}
       {user && (
         <Route path="/trips/:tripId" element={<TripLayout user={user} />}>

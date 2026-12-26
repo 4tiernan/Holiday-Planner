@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { roleAtLeast, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
-import { Check, Copy, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { Check, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
+import { InviteLink } from '../components/InviteLink.tsx';
 import { Button, Card, ErrorText, Input, Select, TextArea } from '../components/ui.tsx';
 import { formValues } from './Auth.tsx';
 import { load } from '../offline/net.ts';
 import { OfflineCard } from '../offline/OfflineCard.tsx';
 import { useTrip } from '../trip/data.ts';
 
+const longDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'long' });
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Can view', editor: 'Can edit', owner: 'Owner' };
 
 export function MoreView() {
@@ -101,8 +103,7 @@ function People({ trip }: { trip: Trip }) {
   const base = `/trips/${trip.id}`;
   const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => load<Member[]>(`${base}/members`) });
   const invites = useQuery({ queryKey: ['trips', trip.id, 'invites'], queryFn: () => api<Invite[]>('GET', `${base}/invites`), enabled: isOwner });
-  const [link, setLink] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [made, setMade] = useState<{ link: string; email: string; expiresAt: number }>();
   const refresh = () => qc.invalidateQueries({ queryKey: ['trips', trip.id] });
 
   const act = useMutation({
@@ -114,8 +115,8 @@ function People({ trip }: { trip: Trip }) {
     onSuccess: () => { navigate('/'); void qc.invalidateQueries({ queryKey: ['trips'], exact: true }); },
   });
   const invite = useMutation({
-    mutationFn: (role: string) => api<{ token: string }>('POST', `${base}/invites`, { role }),
-    onSuccess: ({ token }) => { setLink(`${location.origin}/invite#${token}`); setCopied(false); void refresh(); },
+    mutationFn: (v: Record<string, string>) => api<{ token: string; expiresAt: number }>('POST', `${base}/invites`, v),
+    onSuccess: ({ token, expiresAt }, v) => { setMade({ link: `${location.origin}/invite#${token}`, email: v.email!.trim(), expiresAt }); void refresh(); },
   });
 
   return (
@@ -125,13 +126,16 @@ function People({ trip }: { trip: Trip }) {
           <li key={m.userId} className="flex flex-wrap items-center gap-2 py-2">
             <div className="min-w-32 flex-1">
               <p className="font-medium">{m.displayName}{m.userId === me.id && ' (you)'}</p>
-              <p className="text-sm text-soft">@{m.username}</p>
+              {m.expiresAt !== null && <p className="text-sm text-soft">On this trip until {longDate(m.expiresAt)}</p>}
             </div>
             {isOwner && m.userId !== me.id ? (
               <>
                 <Select label={`Access for ${m.displayName}`} value={m.role} onChange={(e) => act.mutate({ method: 'PATCH', path: `/members/${m.userId}`, body: { role: e.target.value } })}>
                   {Object.entries(ROLE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
                 </Select>
+                {m.expiresAt !== null && (
+                  <Button kind="plain" aria-label={`Keep ${m.displayName} on this trip after it ends`} onClick={() => act.mutate({ method: 'PATCH', path: `/members/${m.userId}`, body: { permanent: true } })}>Keep</Button>
+                )}
                 <Button kind="danger" aria-label={`Remove ${m.displayName}`} className="px-3"
                   onClick={() => confirm(`Remove ${m.displayName} from this trip? All open invite links will also stop working.`) && act.mutate({ method: 'DELETE', path: `/members/${m.userId}` })}>
                   <X size={18} aria-hidden />
@@ -147,31 +151,31 @@ function People({ trip }: { trip: Trip }) {
 
       {isOwner ? (
         <div className="mt-4 space-y-4 border-t border-line pt-4">
-          <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { const form = e.currentTarget; act.mutate({ method: 'POST', path: '/members', body: formValues(e) }, { onSuccess: () => form.reset() }); }}>
-            <Input className="min-w-48 flex-1" label="Add someone with an account" name="identifier" placeholder="Email or username" autoCapitalize="none" required />
-            <Select label="Access" name="role"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
-            <Button type="submit" disabled={act.isPending}>Add</Button>
-          </form>
-          <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => invite.mutate(formValues(e).role ?? 'viewer')}>
-            <p className="min-w-48 flex-1 text-sm">Or create a link that works for 7 days, including for people without an account.</p>
-            <Select label="Link access" name="role"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
-            <Button type="submit" kind="plain" disabled={invite.isPending}>Create link</Button>
-          </form>
-          {link && (
-            <div className="rounded-xl bg-tint p-3">
-              <p className="mb-2 text-sm">Copy this now. For safety, it won't be shown again.</p>
-              <div className="flex gap-2">
-                <input readOnly aria-label="Invite link" value={link} onFocus={(e) => e.target.select()} className="min-h-11 min-w-0 flex-1 rounded-xl border border-line bg-card px-3 text-sm" />
-                <Button onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true))}>
-                  {copied ? <Check size={18} aria-hidden /> : <Copy size={18} aria-hidden />} {copied ? 'Copied' : 'Copy'}
-                </Button>
-              </div>
+          <form className="space-y-2" onSubmit={(e) => {
+            const form = e.currentTarget;
+            const temporary = (e.nativeEvent as SubmitEvent).submitter?.id === 'temporary';
+            const body = formValues(e);
+            const done = { onSuccess: () => form.reset() };
+            act.reset(); invite.reset(); setMade(undefined);
+            if (temporary) invite.mutate(body, done);
+            else act.mutate({ method: 'POST', path: '/members', body }, done);
+          }}>
+            <div className="flex flex-wrap items-end gap-2">
+              <Input className="min-w-48 flex-1" label="Invite someone" name="email" type="email" placeholder="Their email" autoComplete="off" required />
+              <Select label="Access" name="role"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
             </div>
-          )}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={act.isPending}>Add</Button>
+              <Button type="submit" id="temporary" kind="plain" disabled={invite.isPending}>Create temporary link</Button>
+            </div>
+            <p className="text-sm text-soft"><strong>Add</strong> is for someone who already has an account, and lasts until you remove them. A <strong>temporary link</strong> also works for someone without one. Only that email address can use it. They can see the trip until it ends, and keep their account afterwards.</p>
+          </form>
+          {made && <InviteLink link={made.link} email={made.email} from={me.displayName} subject={`Join our trip: ${trip.name}`} intro={`I've shared our trip "${trip.name}" with you. Open this link to join:`}
+            note={`You can create an account there if you don't have one. The link works until ${longDate(made.expiresAt)}, and so does your access to the trip.`} />}
           {invites.data?.map((i) => (
             <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-              <span>{ROLE_LABEL[i.role]} link, expires {new Date(i.expiresAt).toLocaleDateString()}</span>
-              <Button kind="danger" onClick={() => { setLink(''); act.mutate({ method: 'DELETE', path: `/invites/${i.id}` }); }}>Revoke</Button>
+              <span className="min-w-0 break-words">Temporary link for {i.email} ({ROLE_LABEL[i.role].toLowerCase()}), expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+              <Button kind="danger" onClick={() => { setMade(undefined); act.mutate({ method: 'DELETE', path: `/invites/${i.id}` }); }}>Revoke</Button>
             </div>
           ))}
         </div>

@@ -126,7 +126,12 @@ describe('itinerary', () => {
     for (const url of ['javascript:alert(1)', 'data:text/html,x', 'example.com'])
       expect((await u.request('PUT', `${base}/stops/${id}/booking`, { ...booking, url })).statusCode, url).toBe(400);
     const ok = await u.request('PUT', `${base}/stops/${id}/booking`, { ...booking, url: 'https://hotel.test/1' });
-    expect(ok.json().stops[0]).toMatchObject({ version: 3, booking: { status: 'booked', url: 'https://hotel.test/1' } });
+    expect(ok.json().stops[0]).toMatchObject({ version: 3, booking: { status: 'booked', url: 'https://hotel.test/1', bookedUnder: '' } });
+    const named = await u.request('PUT', `${base}/stops/${id}/booking`, { ...booking, url: '', bookedUnder: ' Sam Nguyen ', version: 3 });
+    expect(named.json().stops[0].booking.bookedUnder).toBe('Sam Nguyen');
+    // A page from before the field existed does not send it.
+    const old = await u.request('PUT', `${base}/stops/${id}/booking`, { ...booking, url: '', version: 4 });
+    expect(old.json().stops[0].booking.bookedUnder).toBe('Sam Nguyen');
   });
 
   it("cannot mix in another trip's days or stops", async () => {
@@ -155,7 +160,7 @@ describe('itinerary', () => {
   it('streams changes to members and stops when they are removed', async () => {
     const { app, u, base, user } = await setup();
     const b = await user('bob');
-    await u.request('POST', `${base}/members`, { identifier: 'bob', role: 'viewer' });
+    await u.request('POST', `${base}/members`, { email: 'bob@example.com', role: 'viewer' });
     const address = await app.listen({ port: 0, host: '127.0.0.1' });
     expect((await fetch(`${address}/api${base}/events`)).status).toBe(401);
     const res = await fetch(`${address}/api${base}/events`, { headers: { cookie: b.cookie } });
@@ -202,4 +207,15 @@ describe('weather', () => {
     expect(urls).toHaveLength(before); // cached
     expect(await at('2028-02-29')).not.toBeNull();
   });
+});
+
+it('searches near the start, but only shares a rough location', async () => {
+  const urls: string[] = [];
+  const t = await makeApp({}, { fetchJson: async (url) => { urls.push(url); return { features: [] }; } });
+  const u = await t.user('seeker');
+  expect((await u.request('GET', '/geocode?q=Holiday%20Inn&lat=-27.4567&lng=153.0234')).json()).toEqual([]);
+  await u.request('GET', '/geocode?q=Holiday%20Inn');
+  expect(urls[0]).toContain('&lat=-27.5&lon=153.0');
+  expect(urls[1]).not.toContain('lat=');
+  expect((await u.request('GET', '/geocode?q=Holiday%20Inn&lat=95&lng=0')).statusCode).toBe(400);
 });

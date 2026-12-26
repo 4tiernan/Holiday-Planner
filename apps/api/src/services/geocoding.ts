@@ -1,4 +1,4 @@
-import type { Place } from '@hp/shared';
+import type { Place, Point } from '@hp/shared';
 import { Cache, DAY, Throttle, type FetchJson } from './external.ts';
 
 interface PhotonFeature {
@@ -15,11 +15,14 @@ export class GeocodingService {
     private readonly baseUrl: string,
   ) {}
 
-  search(query: string): Promise<Place[]> {
+  /** With `near`, places around there are included as well as well-known ones elsewhere. */
+  search(query: string, near?: Point): Promise<Place[]> {
     const q = query.toLowerCase().replace(/\s+/g, ' ').trim();
-    return this.cache.get(`photon:${q}`, 30 * DAY, () =>
+    // Rounded to about 10 km, so the service never learns exactly where someone lives.
+    const bias = near ? `&lat=${near.lat.toFixed(1)}&lon=${near.lng.toFixed(1)}` : '';
+    return this.cache.get(`photon:${q}${bias}`, 30 * DAY, () =>
       this.throttle.run(async () => {
-        const r = (await this.fetchJson(`${this.baseUrl}/api/?limit=6&lang=en&q=${encodeURIComponent(q)}`)) as {
+        const r = (await this.fetchJson(`${this.baseUrl}/api/?limit=${near ? 10 : 6}&lang=en&q=${encodeURIComponent(q)}${bias}`)) as {
           features?: PhotonFeature[];
         };
         return (r.features ?? []).map(({ geometry, properties: p }) => {

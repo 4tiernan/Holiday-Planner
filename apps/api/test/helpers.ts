@@ -56,7 +56,7 @@ export async function makeApp(env: Record<string, string> = {}, overrides: Parti
   async function user(name: string) {
     const c = client();
     const res = await c.request('POST', '/auth/register', {
-      email: `${name}@example.com`, username: name, displayName: name, password: PASSWORD, inviteCode: INVITE,
+      email: `${name}@example.com`, displayName: name, password: PASSWORD, inviteCode: INVITE,
     });
     if (res.statusCode !== 201) throw new Error(res.body);
     return Object.assign(c, { id: res.json().id as string });

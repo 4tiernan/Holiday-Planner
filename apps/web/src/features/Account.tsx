@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { SessionInfo, User } from '@hp/shared';
+import type { PlatformInvite, SessionInfo, User } from '@hp/shared';
 import { useState } from 'react';
 import { useOutletContext } from 'react-router';
 import { api } from '../api.ts';
+import { InviteLink } from '../components/InviteLink.tsx';
 import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
 import { discardMine, myQueue, useNet } from '../offline/net.ts';
 import { forgetUser } from '../offline/user.ts';
@@ -25,15 +26,49 @@ export function Account() {
       <header className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-3xl font-bold break-words">{user.displayName}</h1>
-          <p className="truncate text-soft">@{user.username} · {user.email}</p>
+          <p className="truncate text-soft">{user.email}</p>
         </div>
         <Button kind="plain" onClick={() => void signOut()}>Sign out</Button>
       </header>
       <ErrorText error={logout.error} />
+      {user.isAdmin && <InvitePeople user={user} />}
       <TwoFactor user={user} />
       <Password />
       <Sessions />
     </div>
+  );
+}
+
+function InvitePeople({ user }: { user: User }) {
+  const qc = useQueryClient();
+  const [made, setMade] = useState<{ link: string; email: string }>();
+  const open = useQuery({ queryKey: ['platform-invites'], queryFn: () => api<PlatformInvite[]>('GET', '/platform-invites') });
+  const refresh = () => qc.invalidateQueries({ queryKey: ['platform-invites'] });
+  const create = useMutation({
+    mutationFn: (v: Record<string, string>) => api<{ token: string; email: string }>('POST', '/platform-invites', v),
+    onSuccess: ({ token, email }) => { setMade({ link: `${location.origin}/join#${token}`, email }); void refresh(); },
+  });
+  const revoke = useMutation({ mutationFn: (id: string) => api('DELETE', `/platform-invites/${id}`), onSuccess: () => { setMade(undefined); void refresh(); } });
+  return (
+    <Card title="Invite people to Holiday Planner">
+      <p className="mb-3 text-sm text-soft">You're the admin, so you can invite someone to create an account and plan their own trips. This doesn't share any of yours. The link only works for the email address you enter, for 7 days.</p>
+      <div className="space-y-3">
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(e) => { const form = e.currentTarget; create.mutate(formValues(e), { onSuccess: () => form.reset() }); }}>
+          <Input className="min-w-48 flex-1" label="Email address to invite" name="email" type="email" autoComplete="off" required />
+          <Button type="submit" disabled={create.isPending}>Create invite link</Button>
+        </form>
+        {made && <InviteLink {...made} from={user.displayName} subject="Join me on Holiday Planner"
+          intro="I'd like to invite you to Holiday Planner, where you can plan your trips. Open this link to create your account:"
+          note="The link works once, for the next 7 days." />}
+        {open.data?.map((i) => (
+          <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
+            <span className="min-w-0 break-words">{i.email}, not used yet, expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+            <Button kind="danger" onClick={() => revoke.mutate(i.id)}>Revoke</Button>
+          </div>
+        ))}
+      </div>
+      <ErrorText error={open.error ?? create.error ?? revoke.error} />
+    </Card>
   );
 }
 

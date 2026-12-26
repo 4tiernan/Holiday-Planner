@@ -23,7 +23,7 @@ export function StartSheet({ start, onClose }: { start: ItineraryStart | null; o
     <Sheet title="Where you start from" onClose={onClose}>
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (place) send({ start: place, returnToStart: returns }); }}>
         {finding || !place ? (
-          <PlaceSearch autoFocus onPick={(p) => { setPlace({ name: p.name, address: p.detail, lat: p.lat, lng: p.lng }); setFinding(false); }} />
+          <PlaceSearch onPick={(p) => { setPlace({ name: p.name, address: p.detail, lat: p.lat, lng: p.lng }); setFinding(false); }} />
         ) : (
           <>
             <div className="flex items-center gap-2 rounded-xl bg-bg p-3 text-sm">

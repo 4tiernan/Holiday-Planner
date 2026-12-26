@@ -52,7 +52,7 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
       const el = document.createElement('button');
       el.type = 'button';
       el.className = `map-pin ${s.kind === 'stay' ? 'map-pin-stay' : ''}`;
-      el.setAttribute('aria-label', `${s.number}. ${s.name}${s.kind === 'stay' ? ', overnight stay' : ''}`);
+      el.setAttribute('aria-label', `Day ${s.number}: ${s.name}${s.kind === 'stay' ? ', overnight stay' : ''}`);
       if (s.kind === 'stay') el.innerHTML = BED; // fixed markup; user text only ever goes in as text
       el.append(String(s.number));
       el.onclick = (e) => { e.stopPropagation(); select.current(s.id); };

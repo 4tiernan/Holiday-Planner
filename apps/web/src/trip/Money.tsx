@@ -216,7 +216,7 @@ function ExpenseSheet({ expense, stopId, people, stops, meId, onClose }: { expen
             {field('Paid by', <Select label="Paid by" className="w-full" value={d.paidBy} onChange={(e) => set({ paidBy: e.target.value })}>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>)}
             <Input label="Date" type="date" required value={d.date} onChange={(e) => set({ date: e.target.value })} />
             {field('Category', <Select label="Category" className="w-full" value={d.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map((c) => <option key={c} value={c}>{LABEL[c]}</option>)}</Select>)}
-            {field('Stop', <Select label="Stop" className="w-full" value={d.stopId} onChange={(e) => set({ stopId: e.target.value })}><option value="">None</option>{stops.map((s) => <option key={s.id} value={s.id}>{s.number}. {s.name}</option>)}</Select>)}
+            {field('Stop', <Select label="Stop" className="w-full" value={d.stopId} onChange={(e) => set({ stopId: e.target.value })}><option value="">None</option>{stops.map((s) => <option key={s.id} value={s.id}>Day {s.number}: {s.name}</option>)}</Select>)}
           </div>
           <fieldset>
             <legend className="mb-1 flex w-full items-center text-sm font-medium">Split between</legend>

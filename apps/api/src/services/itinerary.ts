@@ -12,9 +12,11 @@ import type { TripEvents } from './trip-events.ts';
 
 export type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
 export const MAX_DAYS = 366;
+/** Shorter drives are left whole: nobody spreads an hour's drive over three days. */
+const SPLIT_ABOVE_MIN = 180;
 /** Places to sleep start as "not booked"; everything else is assumed not to need it. */
 export const defaultBooking = (kind: 'stay' | 'visit'): Booking => ({
-  status: kind === 'stay' ? 'not_booked' : 'not_needed', reference: '', url: '', checkIn: '', checkOut: '', notes: '',
+  status: kind === 'stay' ? 'not_booked' : 'not_needed', reference: '', bookedUnder: '', url: '', checkIn: '', checkOut: '', notes: '',
 });
 
 export const timezoneAt = (p: Point) => tzLookup(p.lat, p.lng);
@@ -59,6 +61,7 @@ export class ItineraryService {
     const trip = db.select().from(trips).where(eq(trips.id, tripId)).get()!;
     const dayRows = orderedDays(db, tripId);
     const stopRows = orderedStops(db, tripId);
+    const dayNumber = new Map(dayRows.map((d, i) => [d.id, i + 1]));
     const { start } = trip;
     const byId = new Map<string, End>(stopRows.map((s) => [s.id, s]));
     if (start) byId.set(START_ID, { lat: start.lat, lng: start.lng, arriveAt: null, departAt: null });
@@ -90,6 +93,7 @@ export class ItineraryService {
       stopRows.map((s) => ({ ...s, located: s.lat !== null })),
       (a, b) => leg(a, b).durationMin,
       start && { ...start, returns: trip.returnToStart },
+      (a, b) => leg(a, b).mode === 'drive' && leg(a, b).durationMin > SPLIT_ABOVE_MIN,
     );
     const planned: Leg[] = plan.legs.map((l) => ({ ...l, ...leg(l.fromId, l.toId) }));
     this.fetchMissing(tripId, planned, byId);
@@ -100,8 +104,8 @@ export class ItineraryService {
         id: d.id, title: d.title, notes: d.notes, startTime: d.startTime, version: d.version,
         date: plan.dates[i]!, stayId: plan.stayIds[i]!,
       })),
-      stops: stopRows.map((s, i) => ({
-        id: s.id, dayId: s.dayId, number: i + 1, kind: s.kind, name: s.name, address: s.address, lat: s.lat, lng: s.lng,
+      stops: stopRows.map((s) => ({
+        id: s.id, dayId: s.dayId, number: dayNumber.get(s.dayId)!, kind: s.kind, name: s.name, address: s.address, lat: s.lat, lng: s.lng,
         tz: s.tz, nights: s.nights, durationMin: s.durationMin, notes: s.notes, version: s.version,
         arriveLocked: s.arriveAt !== null, departLocked: s.departAt !== null,
         ...plan.stops.get(s.id)!,

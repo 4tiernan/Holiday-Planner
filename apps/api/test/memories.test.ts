@@ -17,7 +17,7 @@ async function setup() {
   const t = await makeApp();
   const [owner, viewer] = [await t.user('owner'), await t.user('viewer')];
   const base = `/trips/${(await owner.request('POST', '/trips', { name: 'NZ: "best" <b>trip</b>', startDate: '2027-01-10' })).json().id}`;
-  await owner.request('POST', `${base}/members`, { identifier: 'viewer', role: 'viewer' });
+  await owner.request('POST', `${base}/members`, { email: 'viewer@example.com', role: 'viewer' });
   const dayId = (await owner.request('GET', `${base}/itinerary`)).json().days[0].id;
   const stop = (await owner.request('POST', `${base}/stops`, { dayId, kind: 'visit', name: '../../Lake <script>alert(1)</script>', lat: -44, lng: 170.48 })).json().id;
   return { ...t, owner, viewer, base, stop, files: () => readdirSync(join(t.config.dataDir, 'files', 'photos')) };
@@ -92,6 +92,12 @@ describe('packing and booking status', () => {
     expect((await owner.request('POST', `${base}/packing`, { name: 'Hat', assigneeId: stranger })).statusCode).toBe(400);
     const item = (await owner.request('POST', `${base}/packing`, { name: 'Hat' })).json().id;
     expect((await owner.request('PATCH', `${base}/packing/${item}`, { done: true })).json().done).toBe(true);
+    // Shared items stay shared when someone offers to bring them, and own items need an owner.
+    const me = (await owner.request('GET', `${base}/participants`)).json()[0].id;
+    const patch = async (body: object) => (await owner.request('PATCH', `${base}/packing/${item}`, body)).json();
+    expect(await patch({ assigneeId: me })).toMatchObject({ assigneeId: me, shared: true });
+    expect(await patch({ shared: false })).toMatchObject({ assigneeId: me, shared: false });
+    expect(await patch({ assigneeId: null })).toMatchObject({ assigneeId: null, shared: true });
     expect((await eve.request('PATCH', `${other}/packing/${item}`, { done: false })).statusCode).toBe(404);
   });
   it('accepts a repeated status change but not a conflicting one', async () => {

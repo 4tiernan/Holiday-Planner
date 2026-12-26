@@ -4,12 +4,13 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { addDays, formatDuration, localDate, tzLabel, type Day, type Itinerary, type Leg, type Stop, type Weather } from '@hp/shared';
+import { addDays, dayName, formatDaysDuration, formatDuration, legsOn, localDate, tzLabel, type Day, type DayLeg, type Itinerary, type Leg, type Stop, type Weather } from '@hp/shared';
 import {
-  AlertTriangle, BedDouble, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Clock, GripVertical, House, Lock, MapPin, Paperclip, Pencil, Plus, Sun, X,
+  AlertTriangle, BedDouble, ChevronDown, ChevronRight, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Clock, GripVertical, House, Lock, MapPin, Paperclip, Pencil, Plus, Sun, X,
   type LucideIcon,
 } from 'lucide-react';
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { flushSync } from 'react-dom';
 import { Button, ErrorText, Loading } from '../components/ui.tsx';
 import { WEATHER_LABEL, formatDate, formatKm, formatShift, formatTime } from '../format.ts';
 import { CachedImage } from '../offline/files.tsx';
@@ -29,6 +30,7 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
   const desktop = useIsDesktop();
   const [selected, setSelected] = useState<string | null>(null);
   const [open, setOpen] = useState<Open>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
 
   const it = query.data;
   if (!it) return query.isPending ? <Loading /> : <div className="p-6"><ErrorText error={query.error} /></div>;
@@ -37,7 +39,11 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
   const map = (
     <Suspense fallback={<Loading />}>
       <TripMap itinerary={it} selectedId={selected} onSelect={(id) => {
-        setSelected(id);
+        // The stop only exists on the page once its day is unfolded.
+        flushSync(() => {
+          setSelected(id);
+          setExpanded((old) => new Set(old).add(it.stops.find((s) => s.id === id)!.dayId));
+        });
         document.getElementById(`stop-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
       }} />
     </Suspense>
@@ -46,7 +52,7 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
     <div className="h-full lg:grid lg:grid-cols-[minmax(26rem,34rem)_1fr]">
       {(desktop || show === 'list') && (
         <div className="lg:h-full lg:overflow-y-auto">
-          <DayList it={it} weather={weather} selected={selected} onOpen={setOpen}
+          <DayList it={it} weather={weather} selected={selected} onOpen={setOpen} expanded={expanded} setExpanded={setExpanded}
             onSelect={(id) => { setSelected(id); if (!desktop) setOpen({ kind: 'stop', id }); }} />
         </div>
       )}
@@ -55,7 +61,7 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
           {map}
           {!desktop && stop && (
             <button type="button" onClick={() => setOpen({ kind: 'stop', id: stop.id })} className="absolute inset-x-3 bottom-11 rounded-2xl border border-line bg-card p-4 text-left shadow-lg">
-              <span className="block font-semibold">{stop.number}. {stop.name}</span>
+              <span className="block font-semibold">Day {stop.number}: {stop.name}</span>
               <span className="text-sm text-soft">{formatDate(localDate(stop.arriveAt, stop.tz), false)}, {formatTime(stop.arriveAt, stop.tz)} · Tap for details</span>
             </button>
           )}
@@ -77,8 +83,10 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
 const orderOf = (it: Itinerary) =>
   Object.fromEntries(it.days.map((d) => [d.id, it.stops.filter((s) => s.dayId === d.id).map((s) => s.id)])) as Record<string, string[]>;
 
-function DayList({ it, weather, selected, onOpen, onSelect }: {
+function DayList({ it, weather, selected, onOpen, onSelect, expanded, setExpanded }: {
   it: Itinerary; weather?: Record<string, Weather>; selected: string | null; onOpen: (o: Open) => void; onSelect: (id: string) => void;
+  /** Days are folded to one row unless they are in here. */
+  expanded: ReadonlySet<string>; setExpanded: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
   const { trip, canEdit } = useTrip();
   const [order, setOrder] = useState(() => orderOf(it));
@@ -124,6 +132,7 @@ function DayList({ it, weather, selected, onOpen, onSelect }: {
     setOrder(next);
     setDragging(null);
     if (!s || (s.dayId === dayId && orderOf(it)[dayId]!.indexOf(id) === index)) return;
+    setExpanded((old) => new Set(old).add(dayId)); // shows where it landed
     change.mutate({ method: 'POST', path: `/stops/${id}/move`, body: { dayId, index } });
     setNotice(s.booking.status === 'booked' && s.dayId !== dayId
       ? `${s.name} is booked. Moving it here doesn't change the booking itself, so check the date with them.` : '');
@@ -141,14 +150,19 @@ function DayList({ it, weather, selected, onOpen, onSelect }: {
         : []).join(' ')),
     });
   };
-  const km = it.legs.filter((l) => l.mode === 'drive').reduce((t, l) => t + l.distanceKm, 0);
+  const allOpen = it.days.every((d) => expanded.has(d.id));
+  const toggle = (id: string) => setExpanded((old) => { const next = new Set(old); if (!next.delete(id)) next.add(id); return next; });
+  const drives = it.legs.filter((l) => l.mode === 'drive');
+  const km = drives.reduce((t, l) => t + l.distanceKm, 0);
+  const driveMin = drives.reduce((t, l) => t + l.durationMin, 0);
   return (
     <div className="px-4 py-4">
-      {(km > 0 || it.stops.length === 0) && (
-        <p className="mb-3 text-sm text-soft">
-          {km > 0 ? `${formatKm(km)} of driving in total` : canEdit ? 'Add your first stop to a day to start the plan.' : 'Nothing planned yet.'}
+      <div className="mb-1 flex min-h-10 items-center justify-between gap-3 text-sm text-soft">
+        <p>
+          {it.stops.length > 0 && km === 0 ? '' : km > 0 ? `${formatKm(km)}, ${formatDaysDuration(driveMin)} of driving in total` : canEdit ? 'Add your first stop to a day to start the plan.' : 'Nothing planned yet.'}
         </p>
-      )}
+        <button type="button" className={`${rowButton} shrink-0`} onClick={() => setExpanded(new Set(allOpen ? [] : it.days.map((d) => d.id)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+      </div>
       {notice && (
         <div role="status" className="mb-3 flex items-start gap-2 rounded-xl bg-warn-tint p-3 text-sm text-warn">
           <AlertTriangle size={18} className="mt-0.5 shrink-0" aria-hidden /><span className="flex-1">{notice}</span>
@@ -160,10 +174,9 @@ function DayList({ it, weather, selected, onOpen, onSelect }: {
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={(e) => setDragging(String(e.active.id))}
         onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setDragging(null); setOrder(orderOf(it)); }}>
         {it.days.map((day, i) => (
-          <div key={day.id}>
-            {canEdit && i > 0 && <InsertDay onClick={() => insertDay(i)} disabled={change.isPending} />}
-            <DaySection day={day} index={i} it={it} ids={order[day.id] ?? []} byId={byId} weather={weather} selected={selected} onOpen={onOpen} onSelect={onSelect} />
-          </div>
+          <DaySection key={day.id} day={day} index={i} it={it} ids={order[day.id] ?? []} byId={byId} weather={weather} selected={selected} onOpen={onOpen} onSelect={onSelect}
+            open={expanded.has(day.id)} onToggle={() => toggle(day.id)}
+            dropping={dragging !== null && Boolean(order[day.id]?.includes(dragging))} onInsertAfter={i < it.days.length - 1 ? () => insertDay(i + 1) : undefined} busy={change.isPending} />
         ))}
         <DragOverlay>{dragging && byId.has(dragging) ? <div className="rounded-2xl border-2 border-brand bg-card p-4 font-semibold shadow-xl">{byId.get(dragging)!.name}</div> : null}</DragOverlay>
       </DndContext>
@@ -194,46 +207,81 @@ function StartRow({ it, onOpen }: { it: Itinerary; onOpen: (o: Open) => void }) 
   );
 }
 
-const InsertDay = (p: { onClick: () => void; disabled: boolean }) => (
-  <button type="button" {...p} className="group my-1 flex min-h-9 w-full items-center gap-3 text-xs font-medium text-soft hover:text-brand">
-    <span className="h-px flex-1 bg-line" /><span className="flex items-center gap-1"><Plus size={14} aria-hidden /> Insert day</span><span className="h-px flex-1 bg-line" />
-  </button>
-);
+const rowButton = 'flex min-h-10 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold hover:bg-tint disabled:opacity-50';
 
-function DaySection({ day, index, it, ids, byId, weather, selected, onOpen, onSelect }: {
+function DaySection({ day, index, it, ids, byId, weather, selected, onOpen, onSelect, onInsertAfter, busy, open, onToggle, dropping }: {
   day: Day; index: number; it: Itinerary; ids: string[]; byId: Map<string, Stop>; weather?: Record<string, Weather>;
-  selected: string | null; onOpen: (o: Open) => void; onSelect: (id: string) => void;
+  selected: string | null; onOpen: (o: Open) => void; onSelect: (id: string) => void; onInsertAfter?: () => void; busy: boolean;
+  open: boolean; onToggle: () => void; dropping: boolean;
 }) {
   const { canEdit } = useTrip();
   const { setNodeRef } = useDroppable({ id: day.id });
-  const legs = it.legs.filter((l) => l.dayId === day.id);
-  const back = legs.find((l) => l.isReturn);
+  const legs = legsOn(it, day.id);
+  const back = legs.find((l) => l.leg.isReturn && l.arrives);
+  const onTheWay = legs.filter((l) => !l.arrives);
   const stay = it.stops.find((s) => s.id === day.stayId);
-  return (
-    <section ref={setNodeRef} aria-label={`Day ${index + 1}`} className="py-2">
-      <header className="mb-2 flex items-start gap-2">
+  const name = dayName(it, day, index);
+  // Nobody needs a bed on the last day.
+  const noStay = !stay && index < it.days.length - 1 && <span className={`${chip} shrink-0 border border-dashed border-warn text-warn`}><BedDouble size={13} aria-hidden /><span className="max-sm:hidden">No overnight stop yet</span><span className="sm:hidden">No stay yet</span></span>;
+  if (!open) {
+    const stops = ids.flatMap((id) => byId.get(id) ?? []);
+    const drives = legs.filter((l) => l.leg.mode === 'drive');
+    const warnings = stops.reduce((n, s) => n + s.warnings.length, 0);
+    const summary = [
+      formatDate(day.date, false),
+      drives.length > 0 && `${formatKm(drives.reduce((t, l) => t + l.distanceKm, 0))}, ${formatDuration(drives.reduce((t, l) => t + l.durationMin, 0))}`,
+      stops.length > 0 ? `${stops.length} stop${stops.length > 1 ? 's' : ''}` : onTheWay[0] ? `Towards ${legEnd(it, onTheWay[0].leg.toId)?.name}` : back ? `Back to ${legEnd(it, back.leg.toId)?.name}` : !stay && 'Nothing planned',
+    ].filter(Boolean).join(' · ');
+    return (
+      <section ref={setNodeRef} aria-label={`Day ${index + 1}`} className={`relative flex items-center gap-2 border-t border-line py-1 ${dropping ? 'rounded-xl bg-tint ring-2 ring-brand' : ''}`}>
+        <ChevronRight size={18} className="shrink-0 text-soft" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold">Day {index + 1}{day.title && <span className="font-semibold"> · {day.title}</span>}</h2>
-          <p className="text-sm text-soft">{formatDate(day.date)}</p>
-          {day.notes && <p className="mt-1 text-sm whitespace-pre-wrap">{day.notes}</p>}
+          {/* The button's ::after makes the whole row clickable. */}
+          <h2 className="truncate leading-snug font-semibold"><button type="button" aria-expanded={false} onClick={onToggle} className="after:absolute after:inset-0">{name}</button></h2>
+          <p className="truncate text-sm leading-snug text-soft">{summary}</p>
         </div>
-        {canEdit && <button type="button" aria-label={`Edit day ${index + 1}`} onClick={() => onOpen({ kind: 'day', id: day.id })} className="grid size-11 place-items-center rounded-full text-soft"><Pencil size={17} aria-hidden /></button>}
+        {noStay}
+        {stops.some((s) => s.booking.status === 'not_booked') && <span className={`${chip} shrink-0 bg-warn-tint text-warn`}>Not booked</span>}
+        {warnings > 0 && <AlertTriangle size={17} className="shrink-0 text-warn" aria-label={`${warnings} warning${warnings > 1 ? 's' : ''}`} />}
+        {canEdit && <button type="button" aria-label={`Add a stop to day ${index + 1}`} onClick={() => onOpen({ kind: 'new', dayId: day.id })} className="relative z-10 grid size-10 shrink-0 place-items-center rounded-full text-brand hover:bg-tint"><Plus size={18} aria-hidden /></button>}
+      </section>
+    );
+  }
+  return (
+    <section ref={setNodeRef} aria-label={`Day ${index + 1}`} className="border-t border-line py-2">
+      <header className="relative mb-1 flex items-start gap-2">
+        <ChevronDown size={18} className="mt-1 shrink-0 text-soft" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <h2 className="text-lg leading-snug font-bold break-words">
+            <button type="button" aria-expanded onClick={onToggle} className="text-left after:absolute after:inset-0">{name}</button>
+          </h2>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-soft">{formatDate(day.date)}{noStay}</p>
+          {day.notes && <p className="text-sm whitespace-pre-wrap">{day.notes}</p>}
+        </div>
+        {canEdit && <button type="button" aria-label={`Edit day ${index + 1}`} onClick={() => onOpen({ kind: 'day', id: day.id })} className="relative z-10 grid size-11 place-items-center rounded-full text-soft"><Pencil size={17} aria-hidden /></button>}
       </header>
       <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-        <ol className="space-y-2">
+        <ol className="space-y-1.5">
           {ids.map((id) => {
             const s = byId.get(id);
             if (!s) return null;
             return (
-              <SortableStop key={id} stop={s} leg={legs.find((l) => l.toId === id && !l.isReturn)} weather={weather?.[id]} selected={selected === id}
+              <SortableStop key={id} stop={s} leg={legs.find((l) => l.leg.toId === id && !l.leg.isReturn && l.arrives)} weather={weather?.[id]} selected={selected === id}
                 onOpen={onOpen} onSelect={onSelect} />
             );
           })}
         </ol>
       </SortableContext>
-      {back && <LegRow leg={back} label={`Back to ${legEnd(it, back.toId)?.name}`} onOpen={onOpen} />}
-      {stay && stay.dayId !== day.id && <p className="mt-2 flex items-center gap-2 text-sm text-soft"><BedDouble size={16} aria-hidden /> Staying at {stay.name}</p>}
-      {canEdit && <Button kind="plain" className="mt-2 w-full border-dashed" onClick={() => onOpen({ kind: 'new', dayId: day.id })}><Plus size={18} aria-hidden /> Add stop</Button>}
+      {onTheWay.map((l) => <LegRow key={l.leg.toId} leg={l} label={`Towards ${legEnd(it, l.leg.toId)?.name}`} onOpen={onOpen} />)}
+      {back && <LegRow leg={back} label={`Back to ${legEnd(it, back.leg.toId)?.name}`} onOpen={onOpen} />}
+      {/* The heading already says so, unless the day has its own title. */}
+      {stay && stay.dayId !== day.id && day.title && <p className="mt-1 flex items-center gap-2 text-sm text-soft"><BedDouble size={16} aria-hidden /> Staying at {stay.name}</p>}
+      {canEdit && (
+        <div className="mt-1 flex justify-between">
+          <button type="button" className={`${rowButton} text-brand`} onClick={() => onOpen({ kind: 'new', dayId: day.id })}><Plus size={16} aria-hidden /> Add stop</button>
+          {onInsertAfter && <button type="button" className={`${rowButton} text-soft`} disabled={busy} onClick={onInsertAfter}><Plus size={16} aria-hidden /> Insert day</button>}
+        </div>
+      )}
     </section>
   );
 }
@@ -241,20 +289,20 @@ function DaySection({ day, index, it, ids, byId, weather, selected, onOpen, onSe
 const SOURCE_NOTE: Record<Leg['source'], string> = {
   route: '', manual: '', schedule: '', pending: ' · finding route…', none: ' · no road route found, choose another way to travel', estimate: ' (estimate)',
 };
-function LegRow({ leg, label, onOpen }: { leg: Leg; label?: string; onOpen: (o: Open) => void }) {
+function LegRow({ leg: { leg, part, of, distanceKm, durationMin }, label, onOpen }: { leg: DayLeg; label?: string; onOpen: (o: Open) => void }) {
   const { canEdit } = useTrip();
   const info = MODE_INFO[leg.mode];
-  const text = `${label ? `${label}: ` : ''}${formatKm(leg.distanceKm)} · ${formatDuration(leg.durationMin)}${SOURCE_NOTE[leg.source]}`;
+  const text = `${label ? `${label}: ` : ''}${formatKm(distanceKm)} · ${formatDuration(durationMin)}${of > 1 ? ` · day ${part} of ${of}` : ''}${SOURCE_NOTE[leg.source]}`;
   return (
     <button type="button" disabled={!canEdit} onClick={() => onOpen({ kind: 'leg', leg })} aria-label={`${info.label}, ${text}`}
-      className={`flex min-h-10 w-full items-center gap-2 pl-4 text-left text-sm ${leg.source === 'none' ? 'text-warn' : 'text-soft'}`}>
+      className={`flex min-h-8 w-full items-center gap-2 pl-4 text-left text-sm ${leg.source === 'none' ? 'text-warn' : 'text-soft'}`}>
       <info.icon size={16} aria-hidden /> {text}
     </button>
   );
 }
 
 function SortableStop({ stop, leg, weather, selected, onOpen, onSelect }: {
-  stop: Stop; leg?: Leg; weather?: Weather; selected: boolean; onOpen: (o: Open) => void; onSelect: (id: string) => void;
+  stop: Stop; leg?: DayLeg; weather?: Weather; selected: boolean; onOpen: (o: Open) => void; onSelect: (id: string) => void;
 }) {
   const { canEdit } = useTrip();
   const { setNodeRef, setActivatorNodeRef, attributes, listeners, transform, transition, isDragging } = useSortable({ id: stop.id, disabled: !canEdit });
@@ -262,10 +310,10 @@ function SortableStop({ stop, leg, weather, selected, onOpen, onSelect }: {
     <li ref={setNodeRef} id={`stop-${stop.id}`} style={{ transform: CSS.Translate.toString(transform), transition }} className={isDragging ? 'opacity-40' : ''}>
       {leg && <LegRow leg={leg} onOpen={onOpen} />}
       <article className={`flex rounded-2xl border bg-card ${selected ? 'border-brand ring-2 ring-brand' : 'border-line'}`}>
-        <button type="button" onClick={() => onSelect(stop.id)} aria-pressed={selected} className="min-w-0 flex-1 p-3 text-left">
+        <button type="button" onClick={() => onSelect(stop.id)} aria-pressed={selected} className="min-w-0 flex-1 px-3 py-2 text-left">
           <StopSummary stop={stop} weather={weather} />
         </button>
-        <div className="flex flex-col">
+        <div className="flex flex-col lg:flex-row">
           {canEdit && (
             <button type="button" ref={setActivatorNodeRef} {...attributes} {...listeners} aria-label={`Move ${stop.name}`} className="grid size-11 cursor-grab touch-none place-items-center text-soft"><GripVertical size={18} aria-hidden /></button>
           )}
@@ -295,7 +343,7 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
             </span>
             <span className="text-base leading-snug font-semibold break-words">{s.name}</span>
           </span>
-          <span className="mt-1 flex items-center gap-x-1.5 text-sm">
+          <span className="mt-0.5 flex items-center gap-x-1.5 text-sm">
             {s.arriveLocked ? <Lock size={13} aria-label="Fixed time" /> : <Clock size={13} className="text-soft" aria-hidden />}
             <span className="min-w-0 max-w-[calc(100%-1.5rem)]">
               {s.kind === 'stay'
@@ -307,10 +355,10 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
           </span>
           {s.lat === null && <span className="mt-0.5 flex items-center gap-1 text-sm text-soft"><MapPin size={13} aria-hidden /> No location set</span>}
         </span>
-        {s.coverId && <CachedImage path={`/trips/${trip.id}/images/${s.coverId}?size=thumb`} alt="" loading="lazy" className="size-18 shrink-0 rounded-xl object-cover" />}
+        {s.coverId && <CachedImage path={`/trips/${trip.id}/images/${s.coverId}?size=thumb`} alt="" loading="lazy" className="size-14 shrink-0 rounded-xl object-cover" />}
       </span>
-      <span className="mt-2 flex flex-wrap gap-1.5">
-        <span className={`${chip} ${look}`}>{status}{s.booking.status === 'booked' && s.booking.reference && ` · ${s.booking.reference}`}</span>
+      <span className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
+        {s.booking.status !== 'not_needed' && <span className={`${chip} ${look}`}>{status}{s.booking.status === 'booked' && s.booking.reference && ` · ${s.booking.reference}`}</span>}
         {w && Icon && (
           <span className={`${chip} bg-bg`}>
             <Icon size={14} aria-label={WEATHER_LABEL[w.kind]} /> {Math.round(w.min)}–{Math.round(w.max)}°C
@@ -320,7 +368,7 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
         {s.tzShift && <span className={`${chip} bg-tint text-ink`}><Clock size={13} aria-hidden /> {tzLabel(s.arriveAt, s.tz)} ({formatShift(s.tzShift.minutes)}{s.tzShift.from ? ` from ${s.tzShift.from}` : ', clocks change'})</span>}
         {s.documentCount > 0 && <span className={`${chip} bg-bg`}><Paperclip size={13} aria-hidden /> {s.documentCount} document{s.documentCount > 1 && 's'}</span>}
       </span>
-      {s.warnings.map((m) => <span key={m} className="mt-2 flex items-start gap-1.5 text-sm text-warn"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden /> {m}</span>)}
+      {s.warnings.map((m) => <span key={m} className="mt-1 flex items-start gap-1.5 text-sm text-warn"><AlertTriangle size={16} className="mt-0.5 shrink-0" aria-hidden /> {m}</span>)}
     </>
   );
 }

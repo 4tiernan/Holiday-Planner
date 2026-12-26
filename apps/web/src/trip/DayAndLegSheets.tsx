@@ -21,7 +21,7 @@ export function DaySheet({ itinerary, day, onClose }: { itinerary: Itinerary; da
         const { title, notes, startTime, version } = draft;
         save.mutate({ method: 'PATCH', path: `/days/${day.id}`, body: { title, notes, startTime, version } }, { onSuccess: onClose });
       }}>
-        <Input label="Title" value={draft.title} maxLength={120} placeholder="Drive to the lakes" onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        <Input label="Title" value={draft.title} maxLength={120} placeholder="Drive to the lakes" hint="Leave empty to use the name of where you're staying" onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
         <Input label="Day starts at" type="time" required value={draft.startTime} hint="When you set off. Flexible stops are timed from here" onChange={(e) => setDraft({ ...draft, startTime: e.target.value })} />
         <TextArea label="Notes" value={draft.notes} onChange={(notes) => setDraft({ ...draft, notes })} />
         <ErrorText error={save.error ?? remove.error} />

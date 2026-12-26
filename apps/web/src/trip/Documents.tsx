@@ -22,7 +22,7 @@ export function DocumentsView() {
   const stops = useItinerary(trip.id).data?.stops ?? [];
   const groups = [
     { id: null, name: 'Whole trip', docs: docs.data?.filter((d) => !d.stopId) ?? [] },
-    ...stops.map((s) => ({ id: s.id, name: `${s.number}. ${s.name}`, docs: docs.data?.filter((d) => d.stopId === s.id) ?? [] })),
+    ...stops.map((s) => ({ id: s.id, name: `Day ${s.number}: ${s.name}`, docs: docs.data?.filter((d) => d.stopId === s.id) ?? [] })),
   ].filter((g) => g.docs.length);
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">

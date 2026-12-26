@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { existsSync } from 'node:fs';
 import yazl from 'yazl';
 import {
-  formatDuration, formatMoney, localDate, localTime, roleAtLeast, tally, tzLabel, type Itinerary, type Money, type Participant, type Photo,
+  dayName, formatDuration, formatMoney, localDate, localTime, roleAtLeast, tally, tzLabel, type Itinerary, type Money, type Participant, type Photo,
 } from '@hp/shared';
 import { documents, packingItems, participants, photos, trips } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
@@ -44,8 +44,7 @@ export async function exportRoutes(app: FastifyInstance) {
     const stopFolder = (stopId: string | null) => {
       const s = plan.stops.find((x) => x.id === stopId);
       if (!s) return 'Other';
-      const day = plan.days.findIndex((d) => d.id === s.dayId) + 1;
-      return safeName(`Day ${String(day).padStart(2, '0')} - ${s.number} ${s.name}`);
+      return safeName(`Day ${String(s.number).padStart(2, '0')} - ${s.name}`);
     };
     // Photos are already compressed; storing them as they are is quicker.
     const add = (source: string, path: string, compress: boolean) => existsSync(source) && zip.addFile(source, path, { compress });
@@ -69,7 +68,7 @@ export async function exportRoutes(app: FastifyInstance) {
     const { version: _v, createdAt: _c, updatedAt: _u, start: _s, startLegs: _l, returnToStart: _r, ...tripInfo } = trip;
     const json = {
       exportedAt: new Date().toISOString(), trip: tripInfo, people: people.map(({ id, name }) => ({ id, name })), ...plan, ...money,
-      packing: packing.map(({ id, name, assigneeId, done }) => ({ id, name, assigneeId, done })),
+      packing: packing.map(({ id, name, assigneeId, shared, done }) => ({ id, name, assigneeId, shared: shared || !assigneeId, done })),
       photos: pics.map((p) => ({ ...p, file: photoFiles.get(p.id)?.path })),
       documents: docs.map((d) => ({ id: d.id, stopId: d.stopId, name: d.name, mime: d.mime, size: d.size })),
     };
@@ -108,10 +107,10 @@ function summaryHtml(
 <h1>${esc(trip.name)}</h1><p class="s">From ${day(trip.startDate)}, ${plan.days.length} days</p>${para(trip.notes)}
 ${plan.start ? `<p>Starts from ${esc(plan.start.name)}${plan.start.address ? `, ${esc(plan.start.address)}` : ''}${plan.start.leaveAt === null ? '' : `, leaving ${localTime(plan.start.leaveAt, plan.start.tz)}`}</p>` : ''}
 ${docs('') ? `<p>Trip documents: ${docs('')}</p>` : ''}
-${plan.days.map((d, i) => `<h2>Day ${i + 1}${d.title ? `: ${esc(d.title)}` : ''}</h2><p class="s">${day(d.date)}</p>${para(d.notes)}
+${plan.days.map((d, i) => `<h2>${esc(dayName(plan, d, i))}</h2><p class="s">${day(d.date)}</p>${para(d.notes)}
 ${plan.stops.filter((s) => s.dayId === d.id).map((s) => {
     const leg = plan.legs.find((l) => l.toId === s.id && l.dayId === d.id && !l.isReturn);
-    return `<section><h3>${s.number}. ${esc(s.name)}</h3><p class="s">${leg ? `${Math.round(leg.distanceKm)} km, ${formatDuration(leg.durationMin)} from the last stop. ` : ''}Arrive ${localTime(s.arriveAt, s.tz)} ${esc(tzLabel(s.arriveAt, s.tz))}${s.kind === 'stay' ? `, ${s.nights} night${s.nights > 1 ? 's' : ''}` : ''}${s.address ? `<br>${esc(s.address)}` : ''}${s.booking.reference ? `<br>Booking ${esc(s.booking.reference)}` : ''}</p>${para(s.notes)}${docs(s.id) ? `<p>Documents: ${docs(s.id)}</p>` : ''}${gallery(s.id)}</section>`;
+    return `<section><h3>${esc(s.name)}</h3><p class="s">${leg ? `${Math.round(leg.distanceKm)} km, ${formatDuration(leg.durationMin)}${leg.splitDays ? ` over ${leg.splitDays.length} days` : ''} from the last stop. ` : ''}Arrive ${localTime(s.arriveAt, s.tz)} ${esc(tzLabel(s.arriveAt, s.tz))}${s.kind === 'stay' ? `, ${s.nights} night${s.nights > 1 ? 's' : ''}` : ''}${s.address ? `<br>${esc(s.address)}` : ''}${s.booking.reference ? `<br>Booking ${esc(s.booking.reference)}` : ''}${s.booking.bookedUnder ? `<br>Booked under ${esc(s.booking.bookedUnder)}` : ''}</p>${para(s.notes)}${docs(s.id) ? `<p>Documents: ${docs(s.id)}</p>` : ''}${gallery(s.id)}</section>`;
   }).join('')}`).join('')}
 ${plan.start?.backAt != null ? `<p>Back at ${esc(plan.start.name)} ${localTime(plan.start.backAt, plan.start.tz)}, ${day(localDate(plan.start.backAt, plan.start.tz))}</p>` : ''}
 ${gallery(null) ? `<h2>More photos</h2>${gallery(null)}` : ''}

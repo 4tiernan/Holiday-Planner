@@ -63,7 +63,7 @@ async function setup() {
   } });
   const [alice, bob] = [await t.user('alice'), await t.user('bob')];
   const trip = (await alice.request('POST', '/trips', { name: 'NZ', startDate: '2027-01-10' })).json().id;
-  await alice.request('POST', `/trips/${trip}/members`, { identifier: 'bob', role: 'viewer' });
+  await alice.request('POST', `/trips/${trip}/members`, { email: 'bob@example.com', role: 'viewer' });
   const base = `/trips/${trip}`;
   await alice.request('POST', `${base}/participants`, { name: 'Gran' });
   const people = (await alice.request('GET', `${base}/participants`)).json() as { id: string; name: string }[];

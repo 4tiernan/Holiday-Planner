@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  decodePolyline, distanceKm, greatCircle, localDate, localTime, offsetMinutes, planTrip, toLocalInput, tzLabel, wallToUtc, type PlanStop,
+  dayName, decodePolyline, distanceKm, formatDaysDuration, greatCircle, legsOn, localDate, localTime, offsetMinutes, planTrip, toLocalInput, tzLabel, wallToUtc, type Leg, type PlanStart, type PlanStop, type Stop,
 } from '@hp/shared';
 
 const BNE = 'Australia/Brisbane', SYD = 'Australia/Sydney', AKL = 'Pacific/Auckland', LAX = 'America/Los_Angeles';
@@ -128,5 +128,54 @@ describe('schedule', () => {
     const p = plan(1, [stop('a', 'd1'), stop('lunch', 'd1', { located: false }), stop('b', 'd1')], { 'a>b': 60 });
     expect(p.legs).toHaveLength(1);
     expect(localTime(p.stops.get('b')!.arriveAt, AKL)).toBe('12:00');
+  });
+});
+
+it('names days after their title, or where the night is spent', () => {
+  const stops = [{ id: 's', name: 'Tekapo Lodge' }] as Stop[];
+  expect(dayName({ stops }, { title: '', stayId: 's' }, 1)).toBe('Day 2 - Tekapo Lodge');
+  expect(dayName({ stops }, { title: 'Lakes', stayId: 's' }, 1)).toBe('Day 2 - Lakes');
+  expect(dayName({ stops }, { title: '', stayId: null }, 3)).toBe('Day 4');
+});
+
+it('splits long totals into days, hours and minutes', () => {
+  expect([344, 1439.6, 1784, 2881].map(formatDaysDuration)).toEqual(['5 h 44 min', '1 day', '1 day 5 h 44 min', '2 days 1 min']);
+});
+
+describe('drives over several days', () => {
+  const at = (ms: number | null) => toLocalInput(ms!, AKL);
+  const drive = (n: number, stops: PlanStop[], min: number, start?: PlanStart) => planTrip('2027-01-10', days(n), stops, () => min, start, () => true);
+
+  it('shares a drive between the days with nothing planned', () => {
+    const p = drive(4, [stop('a', 'd1'), stop('b', 'd4')], 960);
+    expect(p.legs).toEqual([{ fromId: 'a', toId: 'b', dayId: 'd4', isReturn: false, splitDays: ['d1', 'd2', 'd3', 'd4'] }]);
+    expect(at(p.stops.get('b')!.arriveAt)).toBe('2027-01-13T13:00');
+  });
+
+  it('counts from check-out, and leaves a drive that starts the same morning alone', () => {
+    const hotel = stop('hotel', 'd1', { kind: 'stay' });
+    expect(drive(4, [hotel, stop('b', 'd4')], 600).legs[0]!.splitDays).toEqual(['d2', 'd3', 'd4']);
+    expect(drive(2, [hotel, stop('b', 'd2')], 600).legs[0]!.splitDays).toBeUndefined();
+  });
+
+  it('sets off on day 1 and shares the way home too', () => {
+    const p = drive(5, [stop('a', 'd3')], 540, { name: 'Home', tz: AKL, returns: true });
+    expect(at(p.leaveAt)).toBe('2027-01-10T09:00');
+    expect(p.legs.map((l) => l.splitDays)).toEqual([['d1', 'd2', 'd3'], ['d3', 'd4', 'd5']]);
+    expect(at(p.stops.get('a')!.arriveAt)).toBe('2027-01-12T12:00');
+    expect(at(p.backAt)).toBe('2027-01-14T12:00');
+  });
+
+  it('only warns about a fixed arrival that driving non-stop would miss', () => {
+    const fixed = stop('b', 'd2', { arriveAt: wallToUtc('2027-01-11T09:00', AKL) });
+    expect(drive(2, [stop('a', 'd1'), fixed], 600).stops.get('b')!.warnings).toEqual([]);
+    expect(drive(2, [stop('a', 'd1'), fixed], 1500).stops.get('b')!.warnings[0]).toMatch(/after the fixed time/);
+  });
+
+  it('gives each day its share', () => {
+    const leg = { fromId: 'a', toId: 'b', dayId: 'd2', isReturn: false, splitDays: ['d1', 'd2'], distanceKm: 300, durationMin: 240 } as Leg;
+    expect(legsOn({ legs: [leg] }, 'd1')).toMatchObject([{ part: 1, of: 2, arrives: false, distanceKm: 150, durationMin: 120 }]);
+    expect(legsOn({ legs: [leg] }, 'd2')).toMatchObject([{ part: 2, arrives: true }]);
+    expect(legsOn({ legs: [leg] }, 'd3')).toEqual([]);
   });
 });

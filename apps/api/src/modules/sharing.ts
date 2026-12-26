@@ -1,23 +1,27 @@
-import { and, asc, count, eq, gt, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, lt, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import {
+  addDays,
   inviteAcceptSchema,
   inviteCreateSchema,
   memberAddSchema,
   memberUpdateSchema,
   participantSchema,
   roleAtLeast,
+  wallToUtc,
   type Invite,
   type Member,
   type Participant,
   type Role,
 } from '@hp/shared';
 import type { Db } from '../db/index.ts';
-import { participants, tripInvites, tripMembers, users } from '../db/schema.ts';
+import { participants, tripInvites, tripMembers, trips, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { randomToken, sha256 } from '../lib/crypto.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
+import { stillMember } from '../lib/membership.ts';
+import { orderedDays, orderedStops } from '../services/itinerary.ts';
 
 type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
 
@@ -28,12 +32,37 @@ export const findInvite = (db: Tx, token: string) =>
     .where(and(eq(tripInvites.tokenHash, sha256(token)), gt(tripInvites.expiresAt, Date.now())))
     .get();
 
-/** Adds a member and their cost-splitting participant. Never lowers an existing role. */
-export function joinTrip(db: Tx, tripId: string, user: { id: string; displayName: string }, role: Role) {
+/** Someone has a real link, but it was made for another address. */
+export const wrongEmail = () => new HttpError(403, 'wrong_email', 'This invite is for a different email address. Use the address it was sent to');
+
+/** The end of the trip's last day, where the trip ends. */
+function tripEnd(db: Tx, tripId: string) {
+  const trip = db.select().from(trips).where(eq(trips.id, tripId)).get()!;
+  const lastDay = addDays(trip.startDate, orderedDays(db, tripId).length - 1);
+  const tz = orderedStops(db, tripId).at(-1)?.tz ?? trip.start?.tz ?? 'UTC';
+  return wallToUtc(`${lastDay}T23:59`, tz);
+}
+
+/** When a trip gets longer, people who joined with a temporary link keep it until the new end. */
+export function extendTemporaryMembers(db: Tx, tripId: string) {
+  const temporary = and(eq(tripMembers.tripId, tripId), gt(tripMembers.expiresAt, Date.now()));
+  if (!db.select({ id: tripMembers.userId }).from(tripMembers).where(temporary).get()) return;
+  const end = tripEnd(db, tripId);
+  db.update(tripMembers).set({ expiresAt: end }).where(and(temporary, lt(tripMembers.expiresAt, end))).run();
+}
+
+/** Adds a member and their cost-splitting participant. Never lowers an existing role or shortens existing access. */
+export function joinTrip(db: Tx, tripId: string, user: { id: string; displayName: string }, role: Role, expiresAt: number | null = null) {
   const where = and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, user.id));
-  const existing = db.select().from(tripMembers).where(where).get();
-  if (!existing) db.insert(tripMembers).values({ tripId, userId: user.id, role, createdAt: Date.now() }).run();
-  else if (!roleAtLeast(existing.role, role)) db.update(tripMembers).set({ role }).where(where).run();
+  const existing = db.select().from(tripMembers).where(and(where, stillMember())).get();
+  if (!existing) {
+    db.delete(tripMembers).where(where).run(); // access that ran out but has not been cleared away yet
+    db.insert(tripMembers).values({ tripId, userId: user.id, role, createdAt: Date.now(), expiresAt }).run();
+  } else
+    db.update(tripMembers).set({
+      role: roleAtLeast(existing.role, role) ? existing.role : role,
+      expiresAt: existing.expiresAt === null || expiresAt === null ? null : Math.max(existing.expiresAt, expiresAt),
+    }).where(where).run();
   db.insert(participants)
     .values({ id: randomUUID(), tripId, userId: user.id, name: user.displayName, createdAt: Date.now() })
     .onConflictDoNothing()
@@ -51,18 +80,18 @@ export async function sharingRoutes(app: FastifyInstance) {
     db
       .select({
         userId: users.id,
-        username: users.username,
         displayName: users.displayName,
         role: tripMembers.role,
+        expiresAt: tripMembers.expiresAt,
       })
       .from(tripMembers)
       .innerJoin(users, eq(users.id, tripMembers.userId))
-      .where(eq(tripMembers.tripId, tripId))
+      .where(and(eq(tripMembers.tripId, tripId), stillMember()))
       .orderBy(asc(tripMembers.createdAt))
       .all();
 
   const memberWhere = (tripId: string, userId: string) =>
-    and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, userId));
+    and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, userId), stillMember());
 
   function assertNotLastOwner(tx: Tx, tripId: string, userId: string) {
     const target = tx.select().from(tripMembers).where(memberWhere(tripId, userId)).get();
@@ -82,13 +111,13 @@ export async function sharingRoutes(app: FastifyInstance) {
     '/trips/:tripId/members',
     { config: { tripRole: 'owner', rateLimit: { max: 20, timeWindow: '10 minutes' } } },
     async (req, reply) => {
-      const { identifier, role } = memberAddSchema.parse(req.body);
+      const { email, role } = memberAddSchema.parse(req.body);
       const user = db
         .select()
         .from(users)
-        .where(or(eq(users.email, identifier), eq(users.username, identifier)))
+        .where(eq(users.email, email))
         .get();
-      if (!user) throw new HttpError(404, 'no_such_user', 'No account with that email or username. Send an invite link instead');
+      if (!user) throw new HttpError(404, 'no_such_user', 'No account with that email. Create a temporary link for them instead');
       if (db.select().from(tripMembers).where(memberWhere(req.trip.id, user.id)).get())
         throw new HttpError(409, 'already_member', 'That person is already on this trip');
       db.transaction((tx) => joinTrip(tx, req.trip.id, user, role));
@@ -99,16 +128,16 @@ export async function sharingRoutes(app: FastifyInstance) {
 
   app.patch('/trips/:tripId/members/:userId', owner, async (req) => {
     const { userId } = req.params as { userId: string };
-    const { role } = memberUpdateSchema.parse(req.body);
+    const { role, permanent } = memberUpdateSchema.parse(req.body);
     db.transaction((tx) => {
-      if (role !== 'owner') assertNotLastOwner(tx, req.trip.id, userId);
+      if (role && role !== 'owner') assertNotLastOwner(tx, req.trip.id, userId);
       const before = tx.select().from(tripMembers).where(memberWhere(req.trip.id, userId)).get();
       // Otherwise an old link could give someone back the access that was just taken away.
-      if (before && !roleAtLeast(role, before.role)) tx.delete(tripInvites).where(eq(tripInvites.tripId, req.trip.id)).run();
-      const done = tx.update(tripMembers).set({ role }).where(memberWhere(req.trip.id, userId)).run();
+      if (before && role && !roleAtLeast(role, before.role)) tx.delete(tripInvites).where(eq(tripInvites.tripId, req.trip.id)).run();
+      const done = tx.update(tripMembers).set({ role, ...((permanent || role === 'owner') && { expiresAt: null }) }).where(memberWhere(req.trip.id, userId)).run();
       if (!done.changes) throw notFound();
     });
-    audit(req, 'trip.member_role', { tripId: req.trip.id, detail: { member: userId, role } });
+    audit(req, 'trip.member_role', { tripId: req.trip.id, detail: { member: userId, role, permanent } });
     return listMembers(req.trip.id);
   });
 
@@ -133,6 +162,7 @@ export async function sharingRoutes(app: FastifyInstance) {
     db
       .select({
         id: tripInvites.id,
+        email: tripInvites.email,
         role: tripInvites.role,
         createdAt: tripInvites.createdAt,
         expiresAt: tripInvites.expiresAt,
@@ -144,24 +174,34 @@ export async function sharingRoutes(app: FastifyInstance) {
   );
 
   app.post('/trips/:tripId/invites', owner, async (req, reply) => {
-    const { role, expiresInDays } = inviteCreateSchema.parse(req.body);
+    const { email, role } = inviteCreateSchema.parse(req.body);
+    const member = db.select({ id: users.id }).from(tripMembers).innerJoin(users, eq(users.id, tripMembers.userId))
+      .where(and(eq(tripMembers.tripId, req.trip.id), eq(users.email, email), stillMember())).get();
+    if (member) throw new HttpError(409, 'already_member', 'That person is already on this trip');
     const token = randomToken();
     const id = randomUUID();
     const now = Date.now();
-    db.insert(tripInvites)
-      .values({
-        id,
-        tripId: req.trip.id,
-        tokenHash: sha256(token),
-        role,
-        createdBy: req.userId,
-        createdAt: now,
-        expiresAt: now + expiresInDays * 86_400_000,
-      })
-      .run();
+    const end = tripEnd(db, req.trip.id);
+    const expiresAt = end > now ? end : now + 7 * 86_400_000;
+    db.transaction((tx) => {
+      // A new link for the same person replaces the old one.
+      tx.delete(tripInvites).where(and(eq(tripInvites.tripId, req.trip.id), eq(tripInvites.email, email))).run();
+      tx.insert(tripInvites)
+        .values({
+          id,
+          tripId: req.trip.id,
+          email,
+          tokenHash: sha256(token),
+          role,
+          createdBy: req.userId,
+          createdAt: now,
+          expiresAt,
+        })
+        .run();
+    });
     audit(req, 'trip.invite_created', { tripId: req.trip.id, detail: { invite: id, role } });
     // The only time the token is ever available; the database keeps just its hash.
-    return reply.code(201).send({ id, token });
+    return reply.code(201).send({ id, token, expiresAt });
   });
 
   app.delete('/trips/:tripId/invites/:inviteId', owner, async (req, reply) => {
@@ -181,7 +221,8 @@ export async function sharingRoutes(app: FastifyInstance) {
       const invite = findInvite(tx, token);
       if (!invite) throw new HttpError(404, 'invalid_invite', 'This invite link has expired or been revoked');
       const user = tx.select().from(users).where(eq(users.id, req.userId)).get()!;
-      joinTrip(tx, invite.tripId, user, invite.role);
+      if (invite.email !== user.email) throw wrongEmail();
+      joinTrip(tx, invite.tripId, user, invite.role, invite.expiresAt);
       return invite.tripId;
     });
     audit(req, 'trip.invite_accepted', { tripId });

@@ -1,0 +1,25 @@
+# Published by GitHub Pages: Settings > Pages > Deploy from a branch > main, /docs
+title: Holiday Planner
+description: A private, self-hosted trip planner for the family
+url: https://4tiernan.github.io
+baseurl: /Holiday-Planner
+remote_theme: just-the-docs/just-the-docs@v0.10.1
+plugins:
+  - jekyll-remote-theme
+  - jekyll-relative-links
+  - jekyll-seo-tag
+  - jekyll-include-cache
+color_scheme: planner
+search_enabled: true
+heading_anchors: true
+aux_links:
+  GitHub: https://github.com/4tiernan/Holiday-Planner
+callouts:
+  note: { title: Note, color: blue }
+  warning: { title: Warning, color: yellow }
+gh_edit_link: true
+gh_edit_link_text: Edit this page on GitHub
+gh_edit_repository: https://github.com/4tiernan/Holiday-Planner
+gh_edit_branch: main
+gh_edit_source: docs
+gh_edit_view_mode: edit

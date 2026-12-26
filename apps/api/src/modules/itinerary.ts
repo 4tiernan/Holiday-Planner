@@ -10,6 +10,7 @@ import {
 import { bookings, days, images, legs, sessions, stops, tripMembers, trips } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
+import { stillMember } from '../lib/membership.ts';
 import { MAX_DAYS, defaultBooking, ensureDays, orderedDays, orderedStops, timezoneAt, type Tx } from '../services/itinerary.ts';
 
 const MAX_STOPS = 500;
@@ -251,8 +252,12 @@ export async function itineraryRoutes(app: FastifyInstance) {
     });
 
   app.get('/geocode', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req): Promise<Place[]> => {
-    const { q } = z.object({ q: z.string().trim().min(2).max(200) }).parse(req.query);
-    return app.geocoding.search(q).catch((err) => {
+    const { q, lat, lng } = z.object({
+      q: z.string().trim().min(2).max(200),
+      lat: z.coerce.number().min(-90).max(90).optional(),
+      lng: z.coerce.number().min(-180).max(180).optional(),
+    }).parse(req.query);
+    return app.geocoding.search(q, lat !== undefined && lng !== undefined ? { lat, lng } : undefined).catch((err) => {
       req.log.warn({ err }, 'place search failed');
       throw new HttpError(502, 'search_unavailable', 'Place search is not responding. Try again shortly');
     });
@@ -270,7 +275,7 @@ export async function itineraryRoutes(app: FastifyInstance) {
         db.select({ id: sessions.id }).from(sessions)
           .where(and(eq(sessions.id, req.sessionId), sql`${sessions.expiresAt} > ${Date.now()}`)).get() &&
         db.select({ r: tripMembers.role }).from(tripMembers)
-          .where(and(eq(tripMembers.tripId, req.trip.id), eq(tripMembers.userId, req.userId))).get(),
+          .where(and(eq(tripMembers.tripId, req.trip.id), eq(tripMembers.userId, req.userId), stillMember())).get(),
       );
     // Signing out or being removed from the trip also ends the stream.
     const send = (msg: string) => (stillAllowed() ? out.write(msg) : out.end());

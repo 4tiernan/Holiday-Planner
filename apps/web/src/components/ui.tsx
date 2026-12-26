@@ -23,7 +23,7 @@ export function Input({ label, hint, error, className = '', ...p }: InputHTMLAtt
   return (
     <div className={className}>
       <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
-      <input id={id} aria-invalid={Boolean(error)} aria-describedby={hint || error ? `${id}-d` : undefined} {...p} className={field} />
+      <input id={id} aria-invalid={Boolean(error)} aria-describedby={hint || error ? `${id}-d` : undefined} data-autofocus={p.autoFocus || undefined} {...p} className={field} />
       {(error || hint) && <p id={`${id}-d`} className={`mt-1 text-sm ${error ? 'text-danger' : 'text-soft'}`}>{error ?? hint}</p>}
     </div>
   );

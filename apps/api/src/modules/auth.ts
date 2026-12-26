@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, ne, or } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ne } from 'drizzle-orm';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { Secret, TOTP } from 'otpauth';
@@ -12,13 +12,14 @@ import {
   type SessionInfo,
   type User,
 } from '@hp/shared';
-import { recoveryCodes, sessions, users } from '../db/schema.ts';
+import { platformInvites, recoveryCodes, sessions, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { decrypt, encrypt, hashPassword, randomToken, safeEqual, sha256, verifyPassword } from '../lib/crypto.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
 import { FailureLimiter } from '../lib/failure-limiter.ts';
 import { cookieName } from '../plugins/security.ts';
-import { findInvite, joinTrip } from './sharing.ts';
+import { findPlatformInvite } from './platform.ts';
+import { findInvite, joinTrip, wrongEmail } from './sharing.ts';
 
 const SESSION_MS = 30 * 24 * 60 * 60_000;
 const STEP_MS = 30_000;
@@ -27,8 +28,8 @@ type UserRow = typeof users.$inferSelect;
 const publicUser = (u: UserRow): User => ({
   id: u.id,
   email: u.email,
-  username: u.username,
   displayName: u.displayName,
+  isAdmin: u.isAdmin,
   totpEnabled: u.totpEnabledAt !== null,
 });
 const normalizeCode = (c: string) => c.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -96,17 +97,23 @@ export async function authRoutes(app: FastifyInstance, opts: { setupCode: string
   app.post('/register', { config: { public: true, ...strict(10, '1 hour') } }, async (req, reply) => {
     const body = registerSchema.parse(req.body);
 
+    const invites = () => [
+      body.platformInviteToken ? findPlatformInvite(db, body.platformInviteToken) : undefined,
+      body.tripInviteToken ? findInvite(db, body.tripInviteToken) : undefined,
+    ].filter((i) => i !== undefined);
     const mayRegister = () => {
       const first = db.select({ n: count() }).from(users).get()!.n === 0;
       const code = body.inviteCode ?? '';
       if (cfg.inviteCode && safeEqual(code, cfg.inviteCode)) return true;
       if (first && safeEqual(code, opts.setupCode)) return true;
-      return Boolean(body.tripInviteToken && findInvite(db, body.tripInviteToken));
+      return invites().some((i) => i.email === body.email);
     };
     // Checked before anything else so strangers learn nothing about existing accounts.
     if (!mayRegister()) {
       audit(req, 'auth.register_denied');
-      throw new HttpError(403, 'registration_closed', 'You need a valid invite code or trip invite link to register');
+      // Safe to say: only someone holding a real link gets this far.
+      if (invites().length) throw wrongEmail();
+      throw new HttpError(403, 'registration_closed', 'You need a valid invite code or invite link to register');
     }
 
     const passwordHash = await hashPassword(body.password);
@@ -115,23 +122,26 @@ export async function authRoutes(app: FastifyInstance, opts: { setupCode: string
       const taken = tx
         .select({ id: users.id })
         .from(users)
-        .where(or(eq(users.email, body.email), eq(users.username, body.username)))
+        .where(eq(users.email, body.email))
         .get();
-      if (taken) throw new HttpError(409, 'account_exists', 'That email or username is already in use');
+      if (taken) throw new HttpError(409, 'account_exists', 'There is already an account with that email');
+      const first = tx.select({ n: count() }).from(users).get()!.n === 0;
       const row = tx
         .insert(users)
         .values({
           id: randomUUID(),
           email: body.email,
-          username: body.username,
           displayName: body.displayName,
+          isAdmin: first,
           passwordHash,
           createdAt: Date.now(),
         })
         .returning()
         .get();
       const invite = body.tripInviteToken ? findInvite(tx, body.tripInviteToken) : undefined;
-      if (invite) joinTrip(tx, invite.tripId, row, invite.role);
+      if (invite?.email === body.email) joinTrip(tx, invite.tripId, row, invite.role, invite.expiresAt);
+      // They have an account now, so an invitation to make one is used up.
+      tx.delete(platformInvites).where(eq(platformInvites.email, body.email)).run();
       return row;
     });
     startSession(req, reply, user.id);
@@ -140,13 +150,13 @@ export async function authRoutes(app: FastifyInstance, opts: { setupCode: string
   });
 
   app.post('/login', { config: { public: true, ...strict(10, '5 minutes') } }, async (req, reply) => {
-    const { identifier, password, code } = loginSchema.parse(req.body);
+    const { email, password, code } = loginSchema.parse(req.body);
     const user = db
       .select()
       .from(users)
-      .where(or(eq(users.email, identifier), eq(users.username, identifier)))
+      .where(eq(users.email, email))
       .get();
-    const limitKey = user?.id ?? identifier;
+    const limitKey = user?.id ?? email;
     failures.attempt(limitKey);
 
     const denied = (reason: string) => {

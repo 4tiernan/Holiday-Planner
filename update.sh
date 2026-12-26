@@ -17,7 +17,7 @@ main() {
     echo "Updated and healthy."
   else
     docker compose logs --tail 40 app
-    echo "The new version did not start. See 'Rolling back' in docs/INSTALL.md." >&2
+    echo "The new version did not start. To go back to the version before, see https://4tiernan.github.io/Holiday-Planner/update-and-back-up" >&2
     exit 1
   fi
 }

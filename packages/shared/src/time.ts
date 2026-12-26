@@ -76,3 +76,10 @@ export function formatDuration(minutes: number) {
   const h = Math.floor(m / 60);
   return h ? `${h} h${m % 60 ? ` ${m % 60} min` : ''}` : `${m} min`;
 }
+/** "1 day 5 h 44 min", for totals that can pass 24 hours. */
+export function formatDaysDuration(minutes: number) {
+  const m = Math.round(minutes);
+  const days = Math.floor(m / 1440);
+  if (!days) return formatDuration(m);
+  return `${days} day${days > 1 ? 's' : ''}${m % 1440 ? ` ${formatDuration(m % 1440)}` : ''}`;
+}

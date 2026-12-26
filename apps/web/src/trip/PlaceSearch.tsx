@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { Place } from '@hp/shared';
+import { distanceKm, type Place, type Point } from '@hp/shared';
 import { MapPin } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { api } from '../api.ts';
@@ -12,7 +12,8 @@ function coordinates(q: string): Place | null {
   return m && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { name: 'Pinned place', detail: `${lat}, ${lng}`, lat, lng } : null;
 }
 
-export function PlaceSearch({ onPick, autoFocus }: { onPick: (p: Place) => void; autoFocus?: boolean }) {
+/** With `near`, the closest places to it come first. */
+export function PlaceSearch({ onPick, near }: { onPick: (p: Place) => void; near?: Point | null }) {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   useEffect(() => {
@@ -21,16 +22,17 @@ export function PlaceSearch({ onPick, autoFocus }: { onPick: (p: Place) => void;
   }, [text]);
   const typed = coordinates(q);
   const search = useQuery({
-    queryKey: ['geocode', q.toLowerCase()],
+    queryKey: ['geocode', q.toLowerCase(), near?.lat, near?.lng],
     enabled: q.length >= 3 && !typed,
     staleTime: Infinity,
     retry: false,
-    queryFn: () => api<Place[]>('GET', `/geocode?q=${encodeURIComponent(q)}`),
+    queryFn: () => api<Place[]>('GET', `/geocode?q=${encodeURIComponent(q)}${near ? `&lat=${near.lat.toFixed(1)}&lng=${near.lng.toFixed(1)}` : ''}`),
   });
-  const results = typed ? [typed] : q.length >= 3 ? search.data : undefined;
+  const found = typed ? [typed] : q.length >= 3 ? search.data : undefined;
+  const results = near && found ? found.toSorted((a, b) => distanceKm(near, a) - distanceKm(near, b)) : found;
   return (
     <div>
-      <Input label="Find a place" type="search" value={text} autoFocus={autoFocus} autoComplete="off" placeholder="Hotel, town, attraction or coordinates"
+      <Input label="Find a place" type="search" value={text} autoFocus autoComplete="off" placeholder="Hotel, town, attraction or coordinates"
         onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()} />
       <div aria-live="polite">
         {search.isFetching && <p className="mt-2 text-sm text-soft">Searching…</p>}

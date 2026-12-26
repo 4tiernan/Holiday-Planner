@@ -7,7 +7,7 @@ import { clientIpResolver, rateKey } from '../src/lib/client-ip.ts';
 import { INVITE, ORIGIN, PASSWORD, makeApp } from './helpers.ts';
 
 const account = (name: string, extra = {}) => ({
-  email: `${name}@example.com`, username: name, displayName: name, password: PASSWORD, ...extra,
+  email: `${name}@example.com`, displayName: name, password: PASSWORD, ...extra,
 });
 
 describe('default deny', () => {
@@ -69,6 +69,32 @@ describe('registration', () => {
     expect((await reg('stranger')).statusCode).toBe(403);
   });
 
+  it('lets only the first account invite people to the site, one email address per link', async () => {
+    const { client, user } = await makeApp();
+    const [admin, bob] = [await user('alice'), await user('bob')];
+    expect((await admin.request('GET', '/auth/me')).json().isAdmin).toBe(true);
+    expect((await bob.request('GET', '/auth/me')).json().isAdmin).toBe(false);
+    const invite = async (name: string) => (await admin.request('POST', '/platform-invites', { email: `${name}@example.com` })).json();
+    const made = await invite('carol');
+    for (const [method, path] of [['GET', ''], ['POST', ''], ['DELETE', `/${made.id}`]] as const)
+      expect((await bob.request(method, `/platform-invites${path}`)).statusCode, method).toBe(403);
+    expect((await admin.request('GET', '/platform-invites')).body).not.toContain(made.token);
+
+    const reg = (name: string, platformInviteToken: string) => client().request('POST', '/auth/register', account(name, { platformInviteToken, isAdmin: true }));
+    expect((await reg('dave', made.token)).json()).toMatchObject({ error: 'wrong_email' });
+    const carol = await reg('carol', made.token);
+    expect(carol.statusCode).toBe(201);
+    expect(carol.json().isAdmin).toBe(false);
+    expect((await reg('dave', made.token)).statusCode).toBe(403);
+    expect((await admin.request('GET', '/platform-invites')).json()).toEqual([]);
+    expect((await admin.request('POST', '/platform-invites', { email: 'Carol@example.com' })).statusCode).toBe(409);
+    const replaced = await invite('dave');
+    const second = await invite('dave');
+    expect((await reg('dave', replaced.token)).statusCode).toBe(403);
+    expect((await admin.request('DELETE', `/platform-invites/${second.id}`)).statusCode).toBe(204);
+    expect((await reg('dave', second.token)).statusCode).toBe(403);
+  });
+
   it('does not reveal existing accounts to people without a code', async () => {
     const { user, client } = await makeApp();
     await user('alice');
@@ -90,14 +116,14 @@ describe('registration', () => {
 });
 
 describe('login', () => {
-  it('works by email or username and fails identically for unknown users', async () => {
+  it('works by email and fails identically for unknown users', async () => {
     const { user, client } = await makeApp();
     await user('alice');
-    const login = (identifier: string, password = PASSWORD) => client().request('POST', '/auth/login', { identifier, password });
+    const login = (email: string, password = PASSWORD) => client().request('POST', '/auth/login', { email, password });
     expect((await login('ALICE@example.com')).statusCode).toBe(200);
-    expect((await login('alice')).statusCode).toBe(200);
-    const wrong = await login('alice', 'not the password');
-    const unknown = await login('nobody');
+    expect((await login(' alice@example.com ')).statusCode).toBe(200);
+    const wrong = await login('alice@example.com', 'not the password');
+    const unknown = await login('nobody@example.com');
     expect(wrong.statusCode).toBe(401);
     expect(unknown.body).toBe(wrong.body);
   });
@@ -105,7 +131,7 @@ describe('login', () => {
   it('limits attempts per IP and per account', async () => {
     const { user, client } = await makeApp();
     await user('alice');
-    const bad = { identifier: 'alice', password: 'wrong' };
+    const bad = { email: 'alice@example.com', password: 'wrong' };
     const one = client();
     const codes = [];
     for (let i = 0; i < 11; i++) codes.push((await one.request('POST', '/auth/login', bad)).statusCode);
@@ -121,7 +147,7 @@ describe('login', () => {
     const a = await user('alice');
     const signIn = async () => {
       const c = client();
-      await c.request('POST', '/auth/login', { identifier: 'alice', password: PASSWORD });
+      await c.request('POST', '/auth/login', { email: 'alice@example.com', password: PASSWORD });
       return c;
     };
     const [b, c, d] = [await signIn(), await signIn(), await signIn()];
@@ -163,14 +189,14 @@ describe('two-factor', () => {
     const { recoveryCodes } = enabled.json();
     expect(recoveryCodes).toHaveLength(10);
 
-    const login = (c?: string) => client().request('POST', '/auth/login', { identifier: 'alice', password: PASSWORD, code: c });
+    const login = (c?: string) => client().request('POST', '/auth/login', { email: 'alice@example.com', password: PASSWORD, code: c });
     expect((await login()).json().error).toBe('totp_required');
     expect((await login(code)).statusCode).toBe(401); // already used to enable
     expect((await login(totp.generate({ timestamp: Date.now() + 30_000 }))).statusCode).toBe(200);
     expect((await login(recoveryCodes[0])).statusCode).toBe(200);
     expect((await login(recoveryCodes[0])).statusCode).toBe(401);
     // A wrong password never reveals that 2FA is on.
-    const wrong = await client().request('POST', '/auth/login', { identifier: 'alice', password: 'wrong' });
+    const wrong = await client().request('POST', '/auth/login', { email: 'alice@example.com', password: 'wrong' });
     expect(wrong.json().error).toBe('invalid_login');
   });
 });

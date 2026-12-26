@@ -1,10 +1,10 @@
 import Fastify, { type FastifyError, type FastifyServerOptions, type RouteOptions } from 'fastify';
-import { lt } from 'drizzle-orm';
+import { eq, lt } from 'drizzle-orm';
 import { ZodError } from 'zod';
 import './types.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/index.ts';
-import { auditLog, sessions } from './db/schema.ts';
+import { auditLog, platformInvites, sessions, tripInvites, tripMembers, trips } from './db/schema.ts';
 import { randomToken } from './lib/crypto.ts';
 import { HttpError } from './lib/errors.ts';
 import { FileStore } from './lib/files.ts';
@@ -16,7 +16,8 @@ import { itineraryRoutes } from './modules/itinerary.ts';
 import { moneyRoutes } from './modules/money.ts';
 import { packingRoutes } from './modules/packing.ts';
 import { photoRoutes } from './modules/photos.ts';
-import { sharingRoutes } from './modules/sharing.ts';
+import { platformRoutes } from './modules/platform.ts';
+import { extendTemporaryMembers, sharingRoutes } from './modules/sharing.ts';
 import { tripRoutes } from './modules/trips.ts';
 import { security } from './plugins/security.ts';
 import { web } from './plugins/web.ts';
@@ -83,11 +84,14 @@ export async function buildApp({
 
   // Any successful change to a trip refreshes everyone who has it open.
   app.addHook('onResponse', async (req, reply) => {
-    if (req.trip && req.method !== 'GET' && req.method !== 'HEAD' && reply.statusCode < 400) tripEvents.changed(req.trip.id);
+    if (!req.trip || req.method === 'GET' || req.method === 'HEAD' || reply.statusCode >= 400) return;
+    if (db.select({ id: trips.id }).from(trips).where(eq(trips.id, req.trip.id)).get()) extendTemporaryMembers(db, req.trip.id);
+    tripEvents.changed(req.trip.id);
   });
 
   app.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok' }));
   await app.register(authRoutes, { prefix: '/api/auth', setupCode });
+  await app.register(platformRoutes, { prefix: '/api' });
   await app.register(tripRoutes, { prefix: '/api' });
   await app.register(sharingRoutes, { prefix: '/api' });
   await app.register(itineraryRoutes, { prefix: '/api' });
@@ -95,7 +99,11 @@ export async function buildApp({
   await web(app);
 
   const prune = () => {
-    db.delete(sessions).where(lt(sessions.expiresAt, Date.now())).run();
+    const now = Date.now();
+    for (const table of [sessions, tripInvites, platformInvites]) db.delete(table).where(lt(table.expiresAt, now)).run();
+    // People keep their account when a temporary link's time is up, just not the trip.
+    for (const m of db.delete(tripMembers).where(lt(tripMembers.expiresAt, now)).returning().all())
+      db.insert(auditLog).values({ at: now, action: 'trip.access_ended', userId: m.userId, tripId: m.tripId, ip: 'system' }).run();
     db.delete(auditLog).where(lt(auditLog.at, Date.now() - AUDIT_MS)).run();
     cache.prune();
   };

@@ -1,4 +1,4 @@
-import { BOOKING_STATUSES, MAX_IMAGE_UPLOAD_BYTES, toLocalInput, tzLabel, type Booking, type Itinerary, type Stop } from '@hp/shared';
+import { BOOKING_STATUSES, MAX_IMAGE_UPLOAD_BYTES, addDays, toLocalInput, tzLabel, type Booking, type Itinerary, type Stop } from '@hp/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, ImagePlus, MapPin, Trash2 } from 'lucide-react';
 import { useState } from 'react';
@@ -35,7 +35,13 @@ export function StopSheet({ itinerary, stop, dayId, onClose }: { itinerary: Itin
         </div>
       )}
       <div hidden={tab !== 'details'}><DetailsForm itinerary={itinerary} stop={stop} dayId={stop?.dayId ?? dayId!} version={version} onSaved={saved} onClose={onClose} /></div>
-      {stop && <div hidden={tab !== 'booking'}><BookingForm stop={stop} version={version} onSaved={saved} readOnly={!canEdit} /></div>}
+      {stop && <div hidden={tab !== 'booking'}><BookingForm stop={stop} version={version} onSaved={saved} readOnly={!canEdit} />
+        <section className="mt-6 border-t border-line pt-5">
+          <h3 className="mb-1 font-semibold">Confirmation and documents</h3>
+          {canEdit && <p className="mb-3 text-sm text-soft">To add a confirmation email, print it to PDF or take a screenshot, then upload that. These are also under Files.</p>}
+          <StopDocuments stop={stop} />
+        </section>
+      </div>}
       {stop && tab === 'files' && <StopDocuments stop={stop} />}
       {stop && tab === 'costs' && <StopCosts stop={stop} />}
       {stop && tab === 'photo' && <><Picture stop={stop} /><h3 className="mt-6 mb-3 font-semibold">Photos from this stop</h3><StopPhotos stop={stop} /></>}
@@ -47,9 +53,8 @@ function DetailsForm({ itinerary, stop, dayId, version, onSaved, onClose }: {
   itinerary: Itinerary; stop?: Stop; dayId: string; version: number; onSaved: (it: Itinerary) => void; onClose: () => void;
 }) {
   const { trip, canEdit } = useTrip();
-  const day = itinerary.days.find((d) => d.id === dayId) ?? itinerary.days[0]!;
   const [d, setD] = useState(() => ({
-    kind: stop?.kind ?? ('visit' as const), name: stop?.name ?? '', address: stop?.address ?? '', lat: stop?.lat ?? null, lng: stop?.lng ?? null,
+    kind: stop?.kind ?? ('stay' as const), name: stop?.name ?? '', address: stop?.address ?? '', lat: stop?.lat ?? null, lng: stop?.lng ?? null,
     nights: stop?.nights ?? 1, durationMin: stop?.durationMin ?? 60, notes: stop?.notes ?? '', dayId,
     arriveLocal: stop?.arriveLocked ? toLocalInput(stop.arriveAt, stop.tz) : null,
     departLocal: stop?.departLocked ? toLocalInput(stop.departAt, stop.tz) : null,
@@ -68,21 +73,22 @@ function DetailsForm({ itinerary, stop, dayId, version, onSaved, onClose }: {
     return it;
   });
   const remove = useChange(trip.id);
+  const day = itinerary.days.find((x) => x.id === d.dayId) ?? itinerary.days[0]!;
   const arriveGuess = stop ? toLocalInput(stop.arriveAt, stop.tz) : `${day.date}T10:00`;
-  const departGuess = stop ? toLocalInput(stop.departAt, stop.tz) : `${day.date}T11:00`;
+  const departGuess = stop ? toLocalInput(stop.departAt, stop.tz) : d.kind === 'stay' ? `${addDays(day.date, d.nights)}T10:00` : `${day.date}T11:00`;
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); save.mutate(undefined, { onSuccess: (it) => { onSaved(it); onClose(); } }); }}>
       <fieldset disabled={!canEdit} className="space-y-4">
         <div className="grid grid-cols-2 gap-2">
-          {(['visit', 'stay'] as const).map((k) => (
+          {(['stay', 'visit'] as const).map((k) => (
             <label key={k} className={`grid min-h-11 cursor-pointer place-items-center rounded-xl border text-sm font-semibold has-focus-visible:outline-2 ${d.kind === k ? 'border-brand bg-tint' : 'border-line'}`}>
               <input type="radio" name="kind" checked={d.kind === k} onChange={() => set({ kind: k })} className="sr-only" />{k === 'stay' ? 'Overnight stay' : 'Day stop'}
             </label>
           ))}
         </div>
         {finding && canEdit ? (
-          <PlaceSearch autoFocus={!stop} onPick={(p) => { set({ lat: p.lat, lng: p.lng, address: p.detail, name: d.name || p.name }); setFinding(false); }} />
+          <PlaceSearch near={itinerary.start} onPick={(p) => { set({ lat: p.lat, lng: p.lng, address: p.detail, name: d.name || p.name }); setFinding(false); }} />
         ) : (
           <div className="flex items-center gap-2 rounded-xl bg-bg p-3 text-sm">
             <MapPin size={16} className="shrink-0 text-soft" aria-hidden />
@@ -160,6 +166,7 @@ function BookingForm({ stop, version, onSaved, readOnly }: { stop: Stop; version
       </fieldset>
       <fieldset disabled={readOnly || !online} className="space-y-4">
         <Input label="Confirmation number" value={b.reference} maxLength={120} autoComplete="off" onChange={(e) => set({ reference: e.target.value })} />
+        <Input label="Booked under" value={b.bookedUnder} maxLength={120} autoComplete="off" placeholder="Name on the booking" onChange={(e) => set({ bookedUnder: e.target.value })} />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Check-in from" type="time" value={b.checkIn} onChange={(e) => set({ checkIn: e.target.value })} />
           <Input label="Check-out by" type="time" value={b.checkOut} onChange={(e) => set({ checkOut: e.target.value })} />

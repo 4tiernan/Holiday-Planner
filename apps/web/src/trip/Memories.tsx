@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { MAX_PHOTO_BYTES, type Photo, type Stop } from '@hp/shared';
+import { MAX_PHOTO_BYTES, dayName, type Photo, type Stop } from '@hp/shared';
 import { ChevronLeft, ChevronRight, ImagePlus, Trash2 } from 'lucide-react';
 import { Suspense, lazy, useState } from 'react';
 import { api, upload } from '../api.ts';
@@ -28,7 +28,7 @@ export function MemoriesView() {
         if (!stops.length) return null;
         return (
           <section key={d.id} className="mt-10">
-            <h2 className="border-b border-line pb-2 text-2xl font-bold">Day {i + 1}{d.title && ` · ${d.title}`} <span className="text-base font-normal text-soft">{formatDate(d.date, false)}</span></h2>
+            <h2 className="border-b border-line pb-2 text-2xl font-bold">{dayName(it, d, i)} <span className="text-base font-normal text-soft">{formatDate(d.date, false)}</span></h2>
             {d.notes && <p className="mt-3 whitespace-pre-wrap">{d.notes}</p>}
             {stops.map((s) => (
               <article key={s.id} id={`memory-${s.id}`} className="scroll-mt-4 pt-5">
@@ -132,7 +132,7 @@ function Viewer({ photo, stops, onClose, previous, next, go }: { photo: Photo; s
             <Button type="submit" disabled={change.isPending || caption === photo.caption}>Save</Button>
           </div>
           <div className="flex flex-wrap justify-between gap-2">
-            <Select label="Stop" value={photo.stopId ?? ''} onChange={(e) => change.mutate({ method: 'PATCH', body: { stopId: e.target.value || null } }, { onSuccess: onClose })} className="max-w-60"><option value="">Not at a stop</option>{stops.map((s) => <option key={s.id} value={s.id}>{s.number}. {s.name}</option>)}</Select>
+            <Select label="Stop" value={photo.stopId ?? ''} onChange={(e) => change.mutate({ method: 'PATCH', body: { stopId: e.target.value || null } }, { onSuccess: onClose })} className="max-w-60"><option value="">Not at a stop</option>{stops.map((s) => <option key={s.id} value={s.id}>Day {s.number}: {s.name}</option>)}</Select>
             <Button kind="danger" onClick={() => confirm('Delete this photo for everyone?') && change.mutate({ method: 'DELETE' }, { onSuccess: onClose })}><Trash2 size={17} aria-hidden /> Delete</Button>
           </div>
           <ErrorText error={change.error} />

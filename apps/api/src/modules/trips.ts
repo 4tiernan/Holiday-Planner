@@ -5,6 +5,7 @@ import { tripCreateSchema, tripUpdateSchema, type Trip } from '@hp/shared';
 import { days, documents, expenses, images, payments, photos, stops, tripMembers, trips, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { HttpError } from '../lib/errors.ts';
+import { stillMember } from '../lib/membership.ts';
 import { joinTrip } from './sharing.ts';
 
 export async function tripRoutes(app: FastifyInstance) {
@@ -24,7 +25,7 @@ export async function tripRoutes(app: FastifyInstance) {
       })
       .from(trips)
       .innerJoin(tripMembers, eq(tripMembers.tripId, trips.id))
-      .where(and(eq(tripMembers.userId, userId), tripId ? eq(trips.id, tripId) : undefined))
+      .where(and(eq(tripMembers.userId, userId), stillMember(), tripId ? eq(trips.id, tripId) : undefined))
       .orderBy(asc(trips.startDate))
       .all();
 

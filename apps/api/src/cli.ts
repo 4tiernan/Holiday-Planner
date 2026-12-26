@@ -1,4 +1,4 @@
-import { eq, or } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config.ts';
@@ -12,8 +12,8 @@ const { db, sqlite } = openDb(join(config.dataDir, 'planner.db'));
 
 async function resetPassword() {
   const who = args.find((a) => !a.startsWith('--'))?.toLowerCase();
-  const user = who && db.select().from(users).where(or(eq(users.email, who), eq(users.username, who))).get();
-  if (!user) throw new Error('Usage: reset-password <email or username> [--disable-2fa] (no matching account found)');
+  const user = who && db.select().from(users).where(eq(users.email, who)).get();
+  if (!user) throw new Error('Usage: reset-password <email> [--disable-2fa] (no matching account found)');
   const password = randomToken(12);
   const passwordHash = await hashPassword(password);
   const no2fa = args.includes('--disable-2fa');
@@ -26,7 +26,7 @@ async function resetPassword() {
     tx.delete(sessions).where(eq(sessions.userId, user.id)).run();
     tx.insert(auditLog).values({ at: Date.now(), action: 'auth.cli_password_reset', userId: user.id, ip: 'cli' }).run();
   });
-  console.log(`New password for ${user.username}: ${password}\nAll their devices were signed out. Ask them to change it under Account.`);
+  console.log(`New password for ${user.email}: ${password}\nAll their devices were signed out. Ask them to change it under Account.`);
 }
 
 async function backup() {
@@ -56,7 +56,7 @@ async function backup() {
 try {
   if (command === 'reset-password') await resetPassword();
   else if (command === 'backup') await backup();
-  else throw new Error('Commands: reset-password <email or username> [--disable-2fa], backup');
+  else throw new Error('Commands: reset-password <email> [--disable-2fa], backup');
 } catch (e) {
   console.error((e as Error).message);
   process.exitCode = 1;

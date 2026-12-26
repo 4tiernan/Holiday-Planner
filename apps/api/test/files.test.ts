@@ -17,7 +17,7 @@ async function setup(overrides = {}) {
   const t = await makeApp({}, overrides);
   const [owner, viewer] = [await t.user('owner'), await t.user('viewer')];
   const trip = (await owner.request('POST', '/trips', { name: 'NZ', startDate: '2027-01-10' })).json().id;
-  await owner.request('POST', `/trips/${trip}/members`, { identifier: 'viewer', role: 'viewer' });
+  await owner.request('POST', `/trips/${trip}/members`, { email: 'viewer@example.com', role: 'viewer' });
   const base = `/trips/${trip}`;
   const day = (await owner.request('GET', `${base}/itinerary`)).json().days[0].id;
   const stop = (await owner.request('POST', `${base}/stops`, { dayId: day, kind: 'visit', name: 'A' })).json().id;

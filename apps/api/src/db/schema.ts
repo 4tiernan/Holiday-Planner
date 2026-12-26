@@ -6,8 +6,9 @@ const ms = (name: string) => integer(name); // unix milliseconds, UTC
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   email: text('email').notNull().unique(),
-  username: text('username').notNull().unique(),
   displayName: text('display_name').notNull(),
+  /** Whoever set the site up. Can invite people to it. */
+  isAdmin: integer('is_admin', { mode: 'boolean' }).notNull().default(false),
   passwordHash: text('password_hash').notNull(),
   totpSecretEnc: text('totp_secret_enc'),
   totpEnabledAt: ms('totp_enabled_at'),
@@ -66,15 +67,30 @@ export const tripMembers = sqliteTable(
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     role: text('role').$type<Role>().notNull(),
     createdAt: ms('created_at').notNull(),
+    /** Set for people who joined with a temporary link. They lose the trip then, but keep their account. */
+    expiresAt: ms('expires_at'),
   },
   (t) => [primaryKey({ columns: [t.tripId, t.userId] }), index('trip_members_user').on(t.userId)],
 );
+
+/** Single-use links for creating an account. */
+export const platformInvites = sqliteTable('platform_invites', {
+  id: text('id').primaryKey(),
+  /** The only address the link works for. */
+  email: text('email').notNull().default(''),
+  tokenHash: text('token_hash').notNull().unique(),
+  createdBy: text('created_by').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  createdAt: ms('created_at').notNull(),
+  expiresAt: ms('expires_at').notNull(),
+});
 
 export const tripInvites = sqliteTable(
   'trip_invites',
   {
     id: text('id').primaryKey(),
     tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    /** The only address the link works for. */
+    email: text('email').notNull().default(''),
     tokenHash: text('token_hash').notNull().unique(),
     role: text('role').$type<Role>().notNull(),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
@@ -141,6 +157,7 @@ export const bookings = sqliteTable('bookings', {
   stopId: text('stop_id').primaryKey().references(() => stops.id, { onDelete: 'cascade' }),
   status: text('status').$type<BookingStatus>().notNull(),
   reference: text('reference').notNull(),
+  bookedUnder: text('booked_under').notNull().default(''),
   url: text('url').notNull(),
   checkIn: text('check_in').notNull(),
   checkOut: text('check_out').notNull(),
@@ -259,6 +276,8 @@ export const packingItems = sqliteTable(
     tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     assigneeId: text('assignee_id').references(() => participants.id, { onDelete: 'set null' }),
+    /** For the whole group, with the assignee bringing it. Otherwise it is the assignee's own. */
+    shared: integer('shared', { mode: 'boolean' }).notNull().default(true),
     done: integer('done', { mode: 'boolean' }).notNull().default(false),
     createdAt: ms('created_at').notNull(),
   },

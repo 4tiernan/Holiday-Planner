@@ -1,0 +1,1 @@
+ALTER TABLE `bookings` ADD `booked_under` text DEFAULT '' NOT NULL;

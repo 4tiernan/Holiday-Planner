@@ -5,6 +5,7 @@ import { and, eq, gt } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { roleAtLeast } from '@hp/shared';
 import { sessions, tripMembers } from '../db/schema.ts';
+import { stillMember } from '../lib/membership.ts';
 import { clientIpResolver, rateKey } from '../lib/client-ip.ts';
 import { sha256 } from '../lib/crypto.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
@@ -90,7 +91,7 @@ export async function security(app: FastifyInstance) {
       const member = db
         .select({ role: tripMembers.role })
         .from(tripMembers)
-        .where(and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, req.userId)))
+        .where(and(eq(tripMembers.tripId, tripId), eq(tripMembers.userId, req.userId), stillMember()))
         .get();
       if (!member) throw notFound(); // never reveals whether the trip exists
       if (!roleAtLeast(member.role, need))

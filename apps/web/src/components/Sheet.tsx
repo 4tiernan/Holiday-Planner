@@ -7,6 +7,8 @@ export function Sheet({ title, onClose, wide, children }: { title: string; onClo
   useEffect(() => {
     const d = ref.current!;
     if (!d.open) d.showModal();
+    // Fields with autoFocus were created while the dialog was still closed, so they could not take focus then.
+    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     return () => d.close();
   }, []);
   return (

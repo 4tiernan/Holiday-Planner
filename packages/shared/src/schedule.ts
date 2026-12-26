@@ -27,6 +27,8 @@ export interface PlannedLeg {
   dayId: string;
   /** Going back to where you are staying at the end of a day out, or to the start at the end of the trip. */
   isReturn: boolean;
+  /** Set when the drive is shared evenly between these days, because nothing is planned between its two ends. */
+  splitDays?: string[];
 }
 export interface Plan {
   dates: string[];
@@ -48,6 +50,7 @@ const MIN = 60_000;
  * Works out every time on the trip. `days` and the stops within a day must be in order.
  * - Waking up at a stay, you leave at the day's start time (or the stay's locked departure on the last day).
  * - From the trip's start, you leave at the day's start time, or whenever gets you to a fixed first stop on time.
+ * - A drive that starts on an earlier day than it ends, with nowhere to sleep in between, is shared evenly between those days.
  * - Flexible stops follow on from the previous one plus travel; locked times win, and clashes become warnings.
  */
 export function planTrip(
@@ -56,6 +59,7 @@ export function planTrip(
   stops: PlanStop[],
   travelMin: (fromId: string, toId: string) => number,
   start?: PlanStart | null,
+  canSplit: (fromId: string, toId: string) => boolean = () => false,
 ): Plan {
   const dates = days.map((_, i) => addDays(startDate, i));
   const dayIndex = new Map(days.map((d, i) => [d.id, i]));
@@ -69,15 +73,19 @@ export function planTrip(
   let prev: PlanStop | undefined;
   let place: PlanStop | undefined; // last stop with coordinates
   let ready = 0;
+  let readyDay = 0; // the day `ready` falls in the plan
   let leaveAt: number | null = null;
   let backAt: number | null = null;
 
   days.forEach((day, i) => {
     const startOf = (tz: string) => wallToUtc(`${dates[i]}T${day.startTime}`, tz);
+    const split = (from: string, to: string) =>
+      readyDay < i && canSplit(from, to) ? days.slice(readyDay, i + 1).map((d) => d.id) : undefined;
     const woke = i > 0 ? nightAt(i - 1) : undefined;
     if (woke) {
       const checkout = i === dayIndex.get(woke.dayId)! + woke.nights;
       ready = checkout && woke.departAt !== null ? woke.departAt : startOf(woke.tz);
+      readyDay = i;
       if (checkout) out.get(woke.id)!.departAt = ready;
       prev = woke;
       if (woke.located) place = woke;
@@ -87,7 +95,12 @@ export function planTrip(
     if (start && !prev && first) {
       const travel = first.located ? travelMin(START_ID, first.id) * MIN : 0;
       leaveAt = startOf(start.tz);
-      if (first.arriveAt !== null) leaveAt = first.arriveAt - travel;
+      readyDay = i;
+      // With empty days before the first stop, a drive there starts on the trip's first day.
+      if (i > 0 && first.located && canSplit(START_ID, first.id)) {
+        leaveAt = wallToUtc(`${dates[0]}T${days[0]!.startTime}`, start.tz);
+        readyDay = 0;
+      } else if (first.arriveAt !== null) leaveAt = first.arriveAt - travel;
       else if (first.kind === 'visit' && first.departAt !== null)
         leaveAt = Math.min(leaveAt, first.departAt - first.durationMin * MIN - travel);
       prev = place = {
@@ -103,8 +116,11 @@ export function planTrip(
       if (prev) {
         earliest = ready;
         if (s.located && place && place.id !== s.id) {
-          legs.push({ fromId: place.id, toId: s.id, dayId: day.id, isReturn: false });
-          earliest += travelMin(place.id, s.id) * MIN;
+          const splitDays = split(place.id, s.id);
+          legs.push({ fromId: place.id, toId: s.id, dayId: day.id, isReturn: false, ...(splitDays && { splitDays }) });
+          const travel = travelMin(place.id, s.id) * MIN;
+          // A fixed arrival only clashes if driving non-stop would not make it.
+          earliest = splitDays && s.arriveAt === null ? startOf(s.tz) + travel / splitDays.length : earliest + travel;
         }
       }
       let arriveAt: number;
@@ -141,6 +157,7 @@ export function planTrip(
         warnings,
       });
       ready = s.kind === 'stay' ? arriveAt : departAt;
+      readyDay = i;
       prev = s;
       if (s.located) place = s;
     });
@@ -152,8 +169,10 @@ export function planTrip(
     }
     if (start?.returns && i === days.length - 1 && !night && place && place.id !== START_ID) {
       if (!today.length && !woke) ready = Math.max(ready, startOf(place.tz));
-      legs.push({ fromId: place.id, toId: START_ID, dayId: day.id, isReturn: true });
-      backAt = ready + travelMin(place.id, START_ID) * MIN;
+      const splitDays = split(place.id, START_ID);
+      legs.push({ fromId: place.id, toId: START_ID, dayId: day.id, isReturn: true, ...(splitDays && { splitDays }) });
+      const travel = travelMin(place.id, START_ID) * MIN;
+      backAt = splitDays ? startOf(place.tz) + travel / splitDays.length : ready + travel;
     }
   });
   out.delete(START_ID);

@@ -9,7 +9,11 @@ import { HttpError, notFound } from '../lib/errors.ts';
 export async function packingRoutes(app: FastifyInstance) {
   const { db } = app;
   const editor = { config: { tripRole: 'editor' } } as const;
-  const shape = { id: packingItems.id, name: packingItems.name, assigneeId: packingItems.assigneeId, done: packingItems.done };
+  const shape = {
+    id: packingItems.id, name: packingItems.name, assigneeId: packingItems.assigneeId, done: packingItems.done,
+    // Nobody's own item is the group's, such as after its owner was taken off the trip.
+    shared: sql<boolean>`(${packingItems.shared} OR ${packingItems.assigneeId} IS NULL)`.mapWith(Boolean),
+  };
   const where = (tripId: string, id: string) => and(eq(packingItems.tripId, tripId), eq(packingItems.id, id));
   const assertPerson = (tripId: string, id: string | null | undefined) => {
     if (id && !db.select().from(participants).where(and(eq(participants.id, id), eq(participants.tripId, tripId))).get())

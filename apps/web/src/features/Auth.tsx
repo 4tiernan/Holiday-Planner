@@ -7,6 +7,7 @@ import { Button, ErrorText, Input } from '../components/ui.tsx';
 import { signedIn } from '../offline/user.ts';
 
 const INVITE_KEY = 'trip-invite';
+const JOIN_KEY = 'platform-invite';
 const pendingInvite = () => sessionStorage.getItem(INVITE_KEY);
 
 export const formValues = (e: FormEvent<HTMLFormElement>) => {
@@ -40,7 +41,7 @@ export function Login() {
   return (
     <Frame title="Holiday Planner">
       <form className="space-y-4" onSubmit={(e) => login.mutate(formValues(e))}>
-        <Input label="Email or username" name="identifier" autoComplete="username" autoCapitalize="none" required />
+        <Input label="Email" name="email" type="email" autoComplete="username" required />
         <Input label="Password" name="password" type="password" autoComplete="current-password" required />
         {needsCode && (
           <Input label="Authenticator code" name="code" autoComplete="one-time-code" autoFocus required hint="Lost your phone? Enter one of your recovery codes instead" />
@@ -55,25 +56,21 @@ export function Login() {
   );
 }
 
-/** The part of an email before the @, made into a valid username. */
-const usernameFrom = (text: string) =>
-  text.split('@')[0]!.split('+')[0]!.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
-
 export function Register() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const token = pendingInvite();
+  const joinToken = sessionStorage.getItem(JOIN_KEY);
   const register = useMutation({
     mutationFn: ({ confirm: _, ...v }: Record<string, string>) =>
-      api<User>('POST', '/auth/register', { ...v, ...(token && { tripInviteToken: token }) }),
+      api<User>('POST', '/auth/register', { ...v, ...(token && { tripInviteToken: token }), ...(joinToken && { platformInviteToken: joinToken }) }),
     onSuccess: async (user) => {
       sessionStorage.removeItem(INVITE_KEY); // registering already joined the trip
+      sessionStorage.removeItem(JOIN_KEY);
       await signedIn(qc, user);
       navigate('/');
     },
   });
-  const [username, setUsername] = useState('');
-  const [ownUsername, setOwnUsername] = useState(false); // stop following the email once they type their own
   const [mismatch, setMismatch] = useState(false);
   const f = register.error instanceof ApiError ? register.error.fields : {};
   return (
@@ -85,20 +82,15 @@ export function Register() {
           e.currentTarget.querySelector<HTMLInputElement>('[name=confirm]')?.focus();
           return;
         }
-        register.mutate({ ...v, username: v.username!.includes('@') ? usernameFrom(v.username!) : v.username! });
+        register.mutate(v);
       }}>
         <Input label="Your name" name="displayName" autoComplete="name" required maxLength={60} error={f.displayName} />
-        <Input label="Email" name="email" type="email" autoComplete="email" required error={f.email}
-          onChange={(e) => { if (!ownUsername) setUsername(usernameFrom(e.target.value)); }} />
-        <Input label="Username" name="username" autoComplete="username" autoCapitalize="none" required error={f.username} value={username}
-          hint="Filled in from your email. You can change it, and sign in with either"
-          onChange={(e) => { setOwnUsername(e.target.value !== ''); setUsername(e.target.value); }}
-          onBlur={() => { if (username.includes('@')) setUsername(usernameFrom(username)); }} />
+        <Input label="Email" name="email" type="email" autoComplete="username" required hint={token || joinToken ? "Use the address you were invited with. You'll sign in with it" : "You'll sign in with this"} error={f.email} />
         <Input label="Password" name="password" type="password" autoComplete="new-password" required minLength={12} maxLength={128} hint="At least 12 characters" error={f.password} onChange={() => setMismatch(false)} />
         <Input label="Confirm password" name="confirm" type="password" autoComplete="new-password" required maxLength={128} error={mismatch ? "The passwords don't match" : undefined} onChange={() => setMismatch(false)} />
         {token ? (
           <p className="rounded-xl bg-tint p-3 text-sm">You'll join the trip you were invited to.</p>
-        ) : (
+        ) : !joinToken && (
           <Input label="Invite code" name="inviteCode" autoComplete="off" required />
         )}
         <ErrorText error={register.error} />
@@ -107,6 +99,24 @@ export function Register() {
       <p className="text-sm text-soft">
         Already registered? <Link to="/login" className="font-semibold text-brand underline">Sign in</Link>
       </p>
+    </Frame>
+  );
+}
+
+/** Where the admin's invite links lead. */
+export function JoinPage({ user }: { user: User | null }) {
+  const navigate = useNavigate();
+  const [token] = useState(() => location.hash.slice(1));
+  useEffect(() => {
+    if (user || !token) return;
+    sessionStorage.setItem(JOIN_KEY, token);
+    navigate('/register', { replace: true });
+  }, [user, token, navigate]);
+  if (!user && token) return null;
+  return (
+    <Frame title={user ? 'You already have an account' : 'This invite link is incomplete'}>
+      <p className="text-soft">{user ? `You're signed in as ${user.displayName}, so you don't need this link.` : 'Ask the person who sent it to copy the whole link again.'}</p>
+      <Link to="/" className="font-semibold text-brand underline">{user ? 'Go to your trips' : 'Sign in'}</Link>
     </Frame>
   );
 }
@@ -140,7 +150,7 @@ export function InvitePage({ user }: { user: User | null }) {
     <Frame title="You're invited on a trip">
       {user ? (
         <>
-          <p className="text-soft">You're signed in as {user.displayName}.</p>
+          <p className="text-soft">You're signed in as {user.displayName} ({user.email}).</p>
           <ErrorText error={accept.error} />
           <Button onClick={() => accept.mutate()} disabled={accept.isPending}>Join trip</Button>
           <Button kind="plain" onClick={() => { done(); navigate('/'); }}>Not now</Button>

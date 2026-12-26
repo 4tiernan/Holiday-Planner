@@ -29,6 +29,41 @@
       "when": 1798283023614,
       "tag": "0003_trip_start",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798321256930,
+      "tag": "0004_booked_under",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798322328388,
+      "tag": "0005_shared_packing",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798322595719,
+      "tag": "0006_admin_and_temporary_members",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798322597269,
+      "tag": "0007_drop_usernames",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798323956671,
+      "tag": "0008_invites_for_one_email",
+      "breakpoints": true
     }
   ]
 }
