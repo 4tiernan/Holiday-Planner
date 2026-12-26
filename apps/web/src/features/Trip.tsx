@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { roleAtLeast, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
-import { Check, Copy, Trash2, X } from 'lucide-react';
+import { Check, Copy, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { Button, Card, ErrorText, Input, Select, TextArea } from '../components/ui.tsx';
 import { formValues } from './Auth.tsx';
+import { load } from '../offline/net.ts';
+import { OfflineCard } from '../offline/OfflineCard.tsx';
 import { useTrip } from '../trip/data.ts';
 
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Can view', editor: 'Can edit', owner: 'Owner' };
@@ -14,11 +16,31 @@ export function MoreView() {
   const { trip } = useTrip();
   return (
     <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
+      <TripLinks trip={trip} />
+      <OfflineCard tripId={trip.id} />
       <Details key={trip.id} trip={trip} />
       <People trip={trip} />
       <Participants trip={trip} />
       {trip.role === 'owner' && <DeleteTrip trip={trip} />}
     </div>
+  );
+}
+
+function TripLinks({ trip }: { trip: Trip }) {
+  const base = `/trips/${trip.id}`;
+  const look = 'flex min-h-16 items-center gap-3 rounded-2xl border border-line bg-card px-4 font-semibold transition hover:border-brand';
+  const links: [string, string, LucideIcon][] = [
+    ['Documents', `${base}/documents`, FileText], ['Memories', `${base}/memories`, Images],
+    ['Print itinerary', `${base}/print/itinerary`, Printer], ['Print map', `${base}/print/map`, MapIcon],
+  ];
+  return (
+    <nav aria-label="More for this trip" className="grid gap-3 sm:grid-cols-2">
+      {links.map(([label, to, Icon]) => <Link key={to} to={to} className={look}><Icon size={20} className="text-brand" aria-hidden /> {label}</Link>)}
+      <a href={`/api${base}/export`} className={`${look} sm:col-span-2`}>
+        <FileArchive size={20} className="shrink-0 text-brand" aria-hidden />
+        <span>Export trip archive<span className="block text-sm font-normal text-soft">A ZIP with photos, documents and a summary you can open in any browser</span></span>
+      </a>
+    </nav>
   );
 }
 
@@ -28,8 +50,8 @@ function Details({ trip }: { trip: Trip }) {
   const [draft, setDraft] = useState(trip);
   const save = useMutation({
     mutationFn: () => {
-      const { name, startDate, currency, notes, version } = draft;
-      return api<Trip>('PATCH', `/trips/${trip.id}`, { name, startDate, currency, notes, version });
+      const { name, startDate, currency, notes, emergencyInfo, version } = draft;
+      return api<Trip>('PATCH', `/trips/${trip.id}`, { name, startDate, currency, notes, emergencyInfo, version });
     },
     onSuccess: (t) => {
       setDraft(t);
@@ -46,7 +68,12 @@ function Details({ trip }: { trip: Trip }) {
   };
   const set = (patch: Partial<Trip>) => { setDraft({ ...draft, ...patch }); if (save.isSuccess) save.reset(); };
   if (!canEdit)
-    return <Card title="Notes"><p className="whitespace-pre-wrap">{trip.notes || 'No notes yet.'}</p></Card>;
+    return (
+      <>
+        <Card title="Notes"><p className="whitespace-pre-wrap">{trip.notes || 'No notes yet.'}</p></Card>
+        {trip.emergencyInfo && <Card title="Emergency information"><p className="whitespace-pre-wrap">{trip.emergencyInfo}</p></Card>}
+      </>
+    );
   return (
     <Card title="Trip details">
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
@@ -54,6 +81,7 @@ function Details({ trip }: { trip: Trip }) {
         <Input label="First day" type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value })} required />
         <Input label="Trip currency" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} required maxLength={3} />
         <div className="sm:col-span-2"><TextArea label="Notes" value={draft.notes} onChange={(notes) => set({ notes })} /></div>
+        <div className="sm:col-span-2"><TextArea label="Emergency information" value={draft.emergencyInfo} onChange={(emergencyInfo) => set({ emergencyInfo })} /><p className="mt-1 text-sm text-soft">Insurance, doctors, contacts back home. Everyone on the trip can see it, and it's printed with the itinerary</p></div>
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           <Button type="submit" disabled={save.isPending || conflict}>Save</Button>
           {save.isSuccess && <span role="status" className="flex items-center gap-1 text-sm text-brand"><Check size={16} aria-hidden /> Saved</span>}
@@ -71,7 +99,7 @@ function People({ trip }: { trip: Trip }) {
   const navigate = useNavigate();
   const isOwner = trip.role === 'owner';
   const base = `/trips/${trip.id}`;
-  const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => api<Member[]>('GET', `${base}/members`) });
+  const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => load<Member[]>(`${base}/members`) });
   const invites = useQuery({ queryKey: ['trips', trip.id, 'invites'], queryFn: () => api<Invite[]>('GET', `${base}/invites`), enabled: isOwner });
   const [link, setLink] = useState('');
   const [copied, setCopied] = useState(false);
@@ -158,7 +186,7 @@ function Participants({ trip }: { trip: Trip }) {
   const qc = useQueryClient();
   const canEdit = roleAtLeast(trip.role, 'editor');
   const key = ['trips', trip.id, 'participants'];
-  const list = useQuery({ queryKey: key, queryFn: () => api<Participant[]>('GET', `/trips/${trip.id}/participants`) });
+  const list = useQuery({ queryKey: key, queryFn: () => load<Participant[]>(`/trips/${trip.id}/participants`) });
   const onSuccess = () => qc.invalidateQueries({ queryKey: key });
   const add = useMutation({ mutationFn: (v: Record<string, string>) => api('POST', `/trips/${trip.id}/participants`, v), onSuccess });
   const remove = useMutation({ mutationFn: (id: string) => api('DELETE', `/trips/${trip.id}/participants/${id}`), onSuccess });

@@ -5,6 +5,7 @@ import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState } from 'react';
 import { Sheet } from '../components/Sheet.tsx';
 import { ErrorText, Loading } from '../components/ui.tsx';
+import { documentPath, readFile } from '../offline/files.tsx';
 import { useTrip } from './data.ts';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
@@ -13,17 +14,17 @@ const MAX_PAGES = 40;
 /** Draws the file itself instead of framing it, so the file can never run anything or load other pages. */
 export default function DocumentPreview({ document: doc, onClose }: { document: TripDocument; onClose: () => void }) {
   const { trip } = useTrip();
-  const href = `/api/trips/${trip.id}/documents/${doc.id}/content`;
+  const path = documentPath(trip.id, doc.id);
+  const href = `/api${path}`;
   const [blob, setBlob] = useState<Blob>();
   const [error, setError] = useState<Error>();
   useEffect(() => {
     const abort = new AbortController();
-    fetch(href, { signal: abort.signal })
-      .then((r) => { if (!r.ok) throw new Error("This document isn't available any more"); return r.blob(); })
+    readFile(path, abort.signal)
       .then(setBlob)
       .catch((e: Error) => !abort.signal.aborted && setError(e));
     return () => abort.abort();
-  }, [href]);
+  }, [path]);
   return (
     <Sheet title={doc.name} onClose={onClose} wide>
       <a href={href} className="mb-4 inline-flex min-h-11 items-center gap-2 font-semibold text-brand underline"><Download size={18} aria-hidden /> Download</a>

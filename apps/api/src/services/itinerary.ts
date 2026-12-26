@@ -12,7 +12,10 @@ import type { TripEvents } from './trip-events.ts';
 
 export type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete'>;
 export const MAX_DAYS = 366;
-const NO_BOOKING: Booking = { status: 'not_booked', reference: '', url: '', checkIn: '', checkOut: '', notes: '' };
+/** Places to sleep start as "not booked"; everything else is assumed not to need it. */
+export const defaultBooking = (kind: 'stay' | 'visit'): Booking => ({
+  status: kind === 'stay' ? 'not_booked' : 'not_needed', reference: '', url: '', checkIn: '', checkOut: '', notes: '',
+});
 
 export const timezoneAt = (p: Point) => tzLookup(p.lat, p.lng);
 export const orderedDays = (db: Tx, tripId: string) =>
@@ -93,7 +96,7 @@ export class ItineraryService {
         tz: s.tz, nights: s.nights, durationMin: s.durationMin, notes: s.notes, version: s.version,
         arriveLocked: s.arriveAt !== null, departLocked: s.departAt !== null,
         ...plan.stops.get(s.id)!,
-        booking: booked.get(s.id) ?? { ...NO_BOOKING, status: s.kind === 'stay' ? 'not_booked' : 'not_needed' },
+        booking: booked.get(s.id) ?? defaultBooking(s.kind),
         coverId: covers.get(s.id) ?? null,
         documentCount: docCounts.get(s.id) ?? 0,
       })),

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MODES, type Mode, type Point } from './geo.ts';
 import type { PlannedLeg, PlannedStop } from './schedule.ts';
+import type { Vehicle } from './money.ts';
 import { isTimeZone } from './time.ts';
 
 export const ROLES = ['viewer', 'editor', 'owner'] as const;
@@ -41,7 +42,8 @@ export const passwordConfirmSchema = z.object({ password: z.string().min(1).max(
 export const totpEnableSchema = z.object({ code: z.string().trim().regex(/^\d{6}$/, 'Enter the 6-digit code') });
 
 export const dateSchema = z.iso.date('Enter a valid date');
-export const currencySchema = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a 3-letter code, like AUD');
+export const currencySchema = z.string().trim().toUpperCase().regex(/^[A-Z]{3}$/, 'Use a 3-letter code, like AUD')
+  .refine((c) => Intl.supportedValuesOf('currency').includes(c), 'That is not a currency code we know');
 
 export const tripCreateSchema = z.object({
   name: text(120).min(1, 'Give the trip a name'),
@@ -55,6 +57,8 @@ export const tripUpdateSchema = z.object({
   startDate: dateSchema.optional(),
   currency: currencySchema.optional(),
   notes: text(10_000).optional(),
+  /** Emergency contacts, insurance and so on, printed with the itinerary. */
+  emergencyInfo: text(5000).optional(),
   /** Version the edit was based on; a mismatch returns 409 instead of overwriting. */
   version: z.number().int().positive(),
 });
@@ -82,6 +86,7 @@ export interface Trip {
   startDate: string;
   currency: string;
   notes: string;
+  emergencyInfo: string;
   version: number;
   role: Role;
 }
@@ -243,5 +248,79 @@ export interface TripDocument {
   mime: string;
   size: number;
   editorsOnly: boolean;
+  createdAt: number;
+}
+
+// ---------------------------------------------------------------- expenses
+export * from './money.ts';
+
+export const CATEGORIES = ['stay', 'food', 'transport', 'fuel', 'activities', 'shopping', 'other'] as const;
+export type Category = (typeof CATEGORIES)[number];
+const minor = z.number().int().min(0).max(1_000_000_000_000);
+const rate = z.number().positive().max(1_000_000);
+
+const expenseFields = {
+  description: text(160).min(1, 'Say what this was for'),
+  category: z.enum(CATEGORIES),
+  amount: minor.min(1, 'Enter an amount'),
+  currency: currencySchema,
+  /** How much one unit is worth in the trip currency. */
+  rate,
+  paidBy: z.uuid('Choose who paid'),
+  date: dateSchema,
+  stopId: z.uuid().nullable(),
+  splitMode: z.enum(['even', 'custom']),
+  /** In the expense's own currency. Amounts are ignored for an even split. */
+  shares: z.array(z.object({ participantId: z.uuid(), amount: minor })).min(1, 'Choose who shares this').max(100),
+  estimate: z.boolean(),
+  editorsOnly: z.boolean(),
+};
+const sharesAddUp = (e: { splitMode: string; amount: number; shares: { participantId: string; amount: number }[] }) =>
+  (e.splitMode === 'even' || e.shares.reduce((t, s) => t + s.amount, 0) === e.amount) &&
+  new Set(e.shares.map((s) => s.participantId)).size === e.shares.length;
+const sharesMessage = { message: 'The split must add up to the total', path: ['shares'] };
+/** The browser picks the id, so sending the same expense twice after a lost connection is harmless. */
+export const expenseCreateSchema = z.object({ id: z.uuid(), ...expenseFields }).refine(sharesAddUp, sharesMessage);
+export const expenseUpdateSchema = z.object({ ...expenseFields, version }).refine(sharesAddUp, sharesMessage);
+export type ExpenseInput = z.infer<typeof expenseCreateSchema>;
+
+export const paymentSchema = z.object({ fromId: z.uuid(), toId: z.uuid(), amount: minor.min(1), date: dateSchema })
+  .refine((p) => p.fromId !== p.toId, { message: 'Choose two different people', path: ['toId'] });
+export const vehicleSchema = z.object({
+  kind: z.enum(['fuel', 'ev']),
+  consumption: z.number().positive('Enter how much it uses').max(200),
+  price: z.number().min(0).max(100_000),
+  publicPrice: z.number().min(0).max(100_000),
+  publicPct: z.number().min(0).max(100),
+  bufferPct: z.number().min(0).max(200),
+});
+export interface Expense extends Omit<ExpenseInput, 'category'> {
+  category: Category;
+  homeAmount: number;
+  version: number;
+  createdAt: number;
+  /** Added offline and not sent yet. */
+  pending?: boolean;
+}
+export interface Payment { id: string; fromId: string; toId: string; amount: number; date: string }
+export interface Money { expenses: Expense[]; payments: Payment[]; vehicle: Vehicle | null }
+
+// ---------------------------------------------------------------- packing, photos
+export const packingCreateSchema = z.object({ name: text(120).min(1, 'Enter an item'), assigneeId: z.uuid().nullable().default(null) });
+export const packingUpdateSchema = z.object({ name: text(120).min(1).optional(), assigneeId: z.uuid().nullable().optional(), done: z.boolean().optional() });
+export interface PackingItem { id: string; name: string; assigneeId: string | null; done: boolean }
+
+/** `from` is what the person saw. If someone else changed it since, the change is refused. */
+export const bookingStatusSchema = z.object({ status: z.enum(BOOKING_STATUSES), from: z.enum(BOOKING_STATUSES) });
+
+export const MAX_PHOTO_BYTES = 30 * 1024 * 1024;
+export const photoUpdateSchema = z.object({ caption: text(500).optional(), stopId: z.uuid().nullable().optional() });
+export interface Photo {
+  id: string;
+  stopId: string | null;
+  caption: string;
+  width: number;
+  height: number;
+  takenAt: number | null;
   createdAt: number;
 }

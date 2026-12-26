@@ -2,8 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SessionInfo, User } from '@hp/shared';
 import { useState } from 'react';
 import { useOutletContext } from 'react-router';
-import { api, forgetUser } from '../api.ts';
+import { api } from '../api.ts';
 import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
+import { discardMine, myQueue, useNet } from '../offline/net.ts';
+import { forgetUser } from '../offline/user.ts';
 import { formValues } from './Auth.tsx';
 
 export function Account() {
@@ -13,6 +15,11 @@ export function Account() {
     mutationFn: () => api('POST', '/auth/logout'),
     onSuccess: () => forgetUser(qc),
   });
+  const waiting = myQueue(useNet().queue).length;
+  const signOut = async () => {
+    if (waiting && !confirm(`${waiting} offline change${waiting > 1 ? 's' : ''} haven't been saved to the server yet and will be lost. Sign out anyway?`)) return;
+    logout.mutate(undefined, { onSuccess: () => void discardMine() });
+  };
   return (
     <div className="space-y-5">
       <header className="flex items-start justify-between gap-3">
@@ -20,7 +27,7 @@ export function Account() {
           <h1 className="text-3xl font-bold break-words">{user.displayName}</h1>
           <p className="truncate text-soft">@{user.username} · {user.email}</p>
         </div>
-        <Button kind="plain" onClick={() => logout.mutate()}>Sign out</Button>
+        <Button kind="plain" onClick={() => void signOut()}>Sign out</Button>
       </header>
       <ErrorText error={logout.error} />
       <TwoFactor user={user} />

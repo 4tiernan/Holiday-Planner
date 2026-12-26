@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { BookingStatus, Mode, Role } from '@hp/shared';
+import type { BookingStatus, Category, Mode, Role } from '@hp/shared';
 
 const ms = (name: string) => integer(name); // unix milliseconds, UTC
 
@@ -47,6 +47,7 @@ export const trips = sqliteTable('trips', {
   startDate: text('start_date').notNull(),
   currency: text('currency').notNull(),
   notes: text('notes').notNull(),
+  emergencyInfo: text('emergency_info').notNull().default(''),
   version: integer('version').notNull().default(1),
   createdAt: ms('created_at').notNull(),
   updatedAt: ms('updated_at').notNull(),
@@ -181,6 +182,98 @@ export const documents = sqliteTable(
     createdAt: ms('created_at').notNull(),
   },
   (t) => [index('documents_trip').on(t.tripId)],
+);
+
+export const expenses = sqliteTable(
+  'expenses',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    stopId: text('stop_id').references(() => stops.id, { onDelete: 'set null' }),
+    description: text('description').notNull(),
+    category: text('category').$type<Category>().notNull(),
+    /** Minor units of `currency`. */
+    amount: integer('amount').notNull(),
+    currency: text('currency').notNull(),
+    /** Fixed when saved, so old expenses do not shift with exchange rates. */
+    rate: real('rate').notNull(),
+    homeAmount: integer('home_amount').notNull(),
+    paidBy: text('paid_by').notNull().references(() => participants.id),
+    date: text('date').notNull(),
+    splitMode: text('split_mode').$type<'even' | 'custom'>().notNull(),
+    estimate: integer('estimate', { mode: 'boolean' }).notNull(),
+    editorsOnly: integer('editors_only', { mode: 'boolean' }).notNull(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: ms('created_at').notNull(),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [index('expenses_trip').on(t.tripId, t.date)],
+);
+
+export const expenseShares = sqliteTable(
+  'expense_shares',
+  {
+    expenseId: text('expense_id').notNull().references(() => expenses.id, { onDelete: 'cascade' }),
+    participantId: text('participant_id').notNull().references(() => participants.id),
+    position: integer('position').notNull(),
+    amount: integer('amount').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.participantId] }), index('expense_shares_person').on(t.participantId)],
+);
+
+/** Someone paying someone back, in the trip currency. */
+export const payments = sqliteTable(
+  'payments',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    fromId: text('from_id').notNull().references(() => participants.id),
+    toId: text('to_id').notNull().references(() => participants.id),
+    amount: integer('amount').notNull(),
+    date: text('date').notNull(),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('payments_trip').on(t.tripId)],
+);
+
+export const vehicles = sqliteTable('vehicles', {
+  tripId: text('trip_id').primaryKey().references(() => trips.id, { onDelete: 'cascade' }),
+  kind: text('kind').$type<'fuel' | 'ev'>().notNull(),
+  consumption: real('consumption').notNull(),
+  price: real('price').notNull(),
+  publicPrice: real('public_price').notNull(),
+  publicPct: real('public_pct').notNull(),
+  bufferPct: real('buffer_pct').notNull(),
+});
+
+export const packingItems = sqliteTable(
+  'packing_items',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    assigneeId: text('assignee_id').references(() => participants.id, { onDelete: 'set null' }),
+    done: integer('done', { mode: 'boolean' }).notNull().default(false),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('packing_trip').on(t.tripId)],
+);
+
+/** Files on disk: photos/<id>.jpg and photos/<id>-thumb.webp */
+export const photos = sqliteTable(
+  'photos',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    stopId: text('stop_id').references(() => stops.id, { onDelete: 'set null' }),
+    caption: text('caption').notNull().default(''),
+    width: integer('width').notNull(),
+    height: integer('height').notNull(),
+    takenAt: ms('taken_at'),
+    uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('photos_trip').on(t.tripId), index('photos_stop').on(t.stopId)],
 );
 
 export const apiCache = sqliteTable('api_cache', {

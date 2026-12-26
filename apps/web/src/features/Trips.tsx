@@ -6,10 +6,11 @@ import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
 import { formatDate } from '../format.ts';
+import { load } from '../offline/net.ts';
 import { formValues } from './Auth.tsx';
 
 export function Trips() {
-  const trips = useQuery({ queryKey: ['trips'], queryFn: () => api<Trip[]>('GET', '/trips') });
+  const trips = useQuery({ queryKey: ['trips'], queryFn: () => load<Trip[]>('/trips') });
   const [adding, setAdding] = useState(false);
   return (
     <div className="space-y-5">

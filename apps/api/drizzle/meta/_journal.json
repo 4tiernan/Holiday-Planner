@@ -15,6 +15,13 @@
       "when": 1798280544781,
       "tag": "0001_itinerary",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798281466527,
+      "tag": "0002_expenses_packing_photos",
+      "breakpoints": true
     }
   ]
 }

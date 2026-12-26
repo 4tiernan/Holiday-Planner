@@ -2,13 +2,25 @@
 
 A private, self-hosted trip planner for the family. It runs as one container on a Proxmox VM behind a Cloudflare Tunnel.
 
-**Status:** milestone 3 of 6. These work now:
+**Status:** milestone 5 of 6. These work now:
 
 - Accounts, two-factor sign-in, trips and sharing
 - Day-by-day itinerary with drag-and-drop, timezones, travel times and a live map
 - Bookings, documents, stop pictures and weather
+- Expenses in any currency, even or custom splits, who owes whom, and fuel or charging estimates
+- Shared packing list
+- Trip photos in a day-by-day memory book, and a ZIP export of the whole trip
+- Printable itinerary and overview map
+- Installable app that works without signal
 
-Expenses and fuel come next, then offline use, photos and printing.
+A final security review of every endpoint comes next.
+
+## Using it without signal
+
+1. Open the site on your phone and add it to the home screen (on iPhone: Safari, Share, Add to Home Screen). Do this first: on iPhone the installed app keeps its own storage, separate from Safari.
+2. In the installed app, open the trip, then **More**, then **Cache for Offline Use**. Do it again before leaving to pick up new photos.
+
+Offline you can read everything you saved, tick packing items, change a booking's status and add expenses. Those changes are sent when you're back online. iPhones only sync while the app is open. The map background covers only areas you've already looked at. Offline copies aren't encrypted and are deleted when you sign out, so keep a screen lock on the device.
 
 ## Run it on your PC
 
@@ -99,7 +111,7 @@ Schedule backups of the whole VM in Proxmox. They include `.env`, which holds `A
 docker compose exec app node dist/cli.js backup
 ```
 
-This also covers uploaded documents and pictures. The newest 7 are kept in the data volume under `/data/backups`, so they protect against mistakes but not a failed disk. Keep the Proxmox backups for that. To restore one:
+This also covers uploaded documents, pictures and trip photos. The newest 7 are kept in the data volume under `/data/backups`, so they protect against mistakes but not a failed disk. Keep the Proxmox backups for that. To restore one:
 
 ```
 docker compose run --rm --entrypoint ls app /data/backups
@@ -128,6 +140,7 @@ All are free and need no key. The server, not your phone, contacts all of them e
 | OSRM public server | Driving routes | Coordinates of stops |
 | Photon | Place search | What you type in the search box |
 | Open-Meteo | Weather | Rounded coordinates and dates |
+| Frankfurter | Exchange rates | The two currencies and the date |
 
 You can point `OSRM_URL` and `PHOTON_URL` in `.env` at your own servers.
 

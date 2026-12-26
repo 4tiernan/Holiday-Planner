@@ -1,5 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query';
-
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -11,26 +9,27 @@ export class ApiError extends Error {
   }
 }
 
-export const api = <T = void>(method: string, path: string, body?: unknown) =>
-  request<T>(method, path, body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+export const api = <T = void>(method: string, path: string, body?: unknown, signal?: AbortSignal) =>
+  request<T>(method, path, body === undefined ? { signal } : { signal, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+
+const offline = () => new ApiError(0, 'offline', "Can't reach the server. Check your connection and try again");
 
 async function request<T>(method: string, path: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, { method, ...init });
   } catch {
-    throw new ApiError(0, 'offline', "Can't reach the server. Check your connection and try again");
+    throw offline();
   }
   if (res.status === 204) return undefined as T;
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => {
+    if (res.ok) throw offline(); // cut off part-way
+    return {};
+  });
+  // Errors without our own error code come from Cloudflare or the tunnel: the app itself is unreachable.
+  if (res.status >= 502 && !data.error) throw offline();
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'error', data.message ?? 'Something went wrong', data.fields);
   return data as T;
-}
-
-/** Shows the login page and forgets everything else. Not qc.clear(): that detaches the mounted "me" query. */
-export function forgetUser(qc: QueryClient) {
-  qc.setQueryData(['me'], null);
-  qc.removeQueries({ predicate: (q) => q.queryKey[0] !== 'me' });
 }
 
 export async function upload<T>(method: string, path: string, file: Blob): Promise<T> {

@@ -1,18 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { localDate, type Itinerary, type Trip, type TripDocument, type User, type Weather } from '@hp/shared';
+import { localDate, type Itinerary, type Money, type PackingItem, type Participant, type Photo, type Trip, type TripDocument, type User, type Weather } from '@hp/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useOutletContext } from 'react-router';
 import { api } from '../api.ts';
+import { load } from '../offline/net.ts';
 
 export interface TripContext { trip: Trip; user: User; canEdit: boolean }
 export const useTrip = () => useOutletContext<TripContext>();
 
 export const itineraryKey = (tripId: string) => ['trips', tripId, 'itinerary'];
 export const useItinerary = (tripId: string) =>
-  useQuery({ queryKey: itineraryKey(tripId), queryFn: () => api<Itinerary>('GET', `/trips/${tripId}/itinerary`) });
+  useQuery({ queryKey: itineraryKey(tripId), queryFn: () => load<Itinerary>(`/trips/${tripId}/itinerary`) });
 
-export const useDocuments = (tripId: string) =>
-  useQuery({ queryKey: ['trips', tripId, 'documents'], queryFn: () => api<TripDocument[]>('GET', `/trips/${tripId}/documents`) });
+const tripQuery = <T,>(part: string) => (tripId: string) =>
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  useQuery({ queryKey: ['trips', tripId, part], queryFn: () => load<T>(`/trips/${tripId}/${part}`) });
+export const useDocuments = tripQuery<TripDocument[]>('documents');
+export const useMoney = tripQuery<Money>('expenses');
+export const useParticipants = tripQuery<Participant[]>('participants');
+export const usePacking = tripQuery<PackingItem[]>('packing');
+export const usePhotos = tripQuery<Photo[]>('photos');
 
 /** Refetches only when a stop's place or date changes. */
 export function useWeather(tripId: string, itinerary: Itinerary | undefined) {
@@ -22,7 +29,7 @@ export function useWeather(tripId: string, itinerary: Itinerary | undefined) {
     enabled: Boolean(where),
     staleTime: 30 * 60_000,
     placeholderData: (old: Record<string, Weather> | undefined) => old,
-    queryFn: () => api<Record<string, Weather>>('GET', `/trips/${tripId}/weather`),
+    queryFn: () => load<Record<string, Weather>>(`/trips/${tripId}/weather`, 90_000),
   }).data;
 }
 
@@ -47,15 +54,22 @@ export function useChange<V = { method: string; path: string; body?: unknown }>(
 export function useLiveUpdates(tripId: string) {
   const qc = useQueryClient();
   useEffect(() => {
-    const source = new EventSource(`/api/trips/${tripId}/events`);
     const refresh = () => void qc.invalidateQueries({ queryKey: ['trips', tripId] });
     let opened = false;
-    source.onmessage = refresh;
-    source.onopen = () => {
-      if (opened) refresh(); // reconnected: catch up on anything missed
-      opened = true;
+    let source: EventSource;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      source = new EventSource(`/api/trips/${tripId}/events`);
+      source.onmessage = refresh;
+      source.onopen = () => {
+        if (opened) refresh(); // reconnected: catch up on anything missed
+        opened = true;
+      };
+      // The browser retries dropped connections itself, but gives up after an error page from the tunnel.
+      source.onerror = () => { if (source.readyState === EventSource.CLOSED) retry = setTimeout(connect, 15_000); };
     };
-    return () => source.close();
+    connect();
+    return () => { clearTimeout(retry); source.close(); };
   }, [qc, tripId]);
 }
 

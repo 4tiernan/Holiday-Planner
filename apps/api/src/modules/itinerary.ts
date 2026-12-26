@@ -4,13 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import {
-  bookingSchema, dayInsertSchema, dayUpdateSchema, legUpdateSchema, localDate, stopCreateSchema, stopMoveSchema,
+  bookingSchema, bookingStatusSchema, dayInsertSchema, dayUpdateSchema, legUpdateSchema, localDate, stopCreateSchema, stopMoveSchema,
   stopUpdateSchema, toLocalInput, wallToUtc, type Place, type Weather,
 } from '@hp/shared';
 import { bookings, days, images, legs, sessions, stops, tripMembers } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
-import { MAX_DAYS, ensureDays, orderedDays, orderedStops, timezoneAt, type Tx } from '../services/itinerary.ts';
+import { MAX_DAYS, defaultBooking, ensureDays, orderedDays, orderedStops, timezoneAt, type Tx } from '../services/itinerary.ts';
 
 const MAX_STOPS = 500;
 const conflict = () =>
@@ -182,6 +182,22 @@ export async function itineraryRoutes(app: FastifyInstance) {
       tx.update(stops).set({ version: sql`${stops.version} + 1` }).where(eq(stops.id, stopId)).run();
     });
     audit(req, 'booking.updated', { tripId: req.trip.id, detail: { stop: stopId, status: booking.status } });
+    return current(req);
+  });
+
+  /** Just the status, so it can be changed offline and sent later. */
+  app.patch('/trips/:tripId/stops/:stopId/booking', editor, async (req) => {
+    const { stopId } = req.params as { stopId: string };
+    const { status, from } = bookingStatusSchema.parse(req.body);
+    db.transaction((tx) => {
+      const stop = findStop(tx, req.trip.id, stopId);
+      const now = tx.select().from(bookings).where(eq(bookings.stopId, stopId)).get()?.status ?? defaultBooking(stop.kind).status;
+      if (now === status) return; // already done, perhaps by an earlier attempt
+      if (now !== from) throw new HttpError(409, 'version_conflict', `Someone else already changed the booking for ${stop.name}`);
+      tx.insert(bookings).values({ stopId, ...defaultBooking(stop.kind), status }).onConflictDoUpdate({ target: bookings.stopId, set: { status } }).run();
+      tx.update(stops).set({ version: sql`${stops.version} + 1` }).where(eq(stops.id, stopId)).run();
+    });
+    audit(req, 'booking.status', { tripId: req.trip.id, detail: { stop: stopId, status } });
     return current(req);
   });
 

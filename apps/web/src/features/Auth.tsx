@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { Button, ErrorText, Input } from '../components/ui.tsx';
+import { signedIn } from '../offline/user.ts';
 
 const INVITE_KEY = 'trip-invite';
 const pendingInvite = () => sessionStorage.getItem(INVITE_KEY);
@@ -29,8 +30,8 @@ export function Login() {
   const [needsCode, setNeedsCode] = useState(false);
   const login = useMutation({
     mutationFn: (v: Record<string, string>) => api<User>('POST', '/auth/login', v),
-    onSuccess: (user) => {
-      qc.setQueryData(['me'], user);
+    onSuccess: async (user) => {
+      await signedIn(qc, user);
       if (pendingInvite()) navigate('/invite');
     },
     onError: (e) => e instanceof ApiError && e.code === 'totp_required' && setNeedsCode(true),
@@ -61,9 +62,9 @@ export function Register() {
   const register = useMutation({
     mutationFn: (v: Record<string, string>) =>
       api<User>('POST', '/auth/register', { ...v, ...(token && { tripInviteToken: token }) }),
-    onSuccess: (user) => {
+    onSuccess: async (user) => {
       sessionStorage.removeItem(INVITE_KEY); // registering already joined the trip
-      qc.setQueryData(['me'], user);
+      await signedIn(qc, user);
       navigate('/');
     },
   });

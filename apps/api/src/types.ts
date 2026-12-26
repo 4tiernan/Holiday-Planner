@@ -5,6 +5,7 @@ import type { FileStore } from './lib/files.ts';
 import type { SafeFetchOptions } from './lib/safe-fetch.ts';
 import type { GeocodingService } from './services/geocoding.ts';
 import type { ItineraryService } from './services/itinerary.ts';
+import type { RatesService } from './services/rates.ts';
 import type { TripEvents } from './services/trip-events.ts';
 import type { WeatherService } from './services/weather.ts';
 
@@ -28,6 +29,7 @@ declare module 'fastify' {
     itinerary: ItineraryService;
     geocoding: GeocodingService;
     weather: WeatherService;
+    rates: RatesService;
     tripEvents: TripEvents;
     safeFetchOverrides: Partial<SafeFetchOptions>;
   }

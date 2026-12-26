@@ -12,6 +12,7 @@ import {
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Button, ErrorText, Loading } from '../components/ui.tsx';
 import { WEATHER_LABEL, formatDate, formatKm, formatShift, formatTime } from '../format.ts';
+import { CachedImage } from '../offline/files.tsx';
 import { useChange, useIsDesktop, useItinerary, useTrip, useWeather } from './data.ts';
 import { DaySheet, LegSheet } from './DayAndLegSheets.tsx';
 import { MODE_INFO } from './modes.tsx';
@@ -281,7 +282,7 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
           </span>
           {s.lat === null && <span className="mt-0.5 flex items-center gap-1 text-sm text-soft"><MapPin size={13} aria-hidden /> No location set</span>}
         </span>
-        {s.coverId && <img src={`/api/trips/${trip.id}/images/${s.coverId}?size=thumb`} alt="" loading="lazy" className="size-18 shrink-0 rounded-xl object-cover" />}
+        {s.coverId && <CachedImage path={`/trips/${trip.id}/images/${s.coverId}?size=thumb`} alt="" loading="lazy" className="size-18 shrink-0 rounded-xl object-cover" />}
       </span>
       <span className="mt-2 flex flex-wrap gap-1.5">
         <span className={`${chip} ${look}`}>{status}{s.booking.status === 'booked' && s.booking.reference && ` · ${s.booking.reference}`}</span>

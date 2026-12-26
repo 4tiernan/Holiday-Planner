@@ -1,4 +1,5 @@
 import { BOOKING_STATUSES, MAX_IMAGE_UPLOAD_BYTES, toLocalInput, tzLabel, type Booking, type Itinerary, type Stop } from '@hp/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, ImagePlus, MapPin, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api, upload } from '../api.ts';
@@ -7,9 +8,13 @@ import { Button, ErrorText, Input, Select, TextArea } from '../components/ui.tsx
 import { formatDate } from '../format.ts';
 import { useChange, useDocuments, useTrip } from './data.ts';
 import { DocumentList, UploadDocuments } from './Documents.tsx';
+import { act, useNet } from '../offline/net.ts';
+import { CachedImage } from '../offline/files.tsx';
+import { StopPhotos } from './Memories.tsx';
+import { StopCosts } from './Money.tsx';
 import { PlaceSearch } from './PlaceSearch.tsx';
 
-const TABS = { details: 'Details', booking: 'Booking', files: 'Documents', photo: 'Picture' } as const;
+const TABS = { details: 'Details', booking: 'Booking', files: 'Files', costs: 'Costs', photo: 'Photos' } as const;
 type Tab = keyof typeof TABS;
 
 export function StopSheet({ itinerary, stop, dayId, onClose }: { itinerary: Itinerary; stop?: Stop; dayId?: string; onClose: () => void }) {
@@ -23,7 +28,7 @@ export function StopSheet({ itinerary, stop, dayId, onClose }: { itinerary: Itin
       {stop && (
         <div role="tablist" className="-mt-1 mb-4 flex gap-1 overflow-x-auto">
           {(Object.keys(TABS) as Tab[]).map((t) => (
-            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-10 shrink-0 rounded-full px-4 text-sm font-semibold ${tab === t ? 'bg-brand text-brand-ink' : 'text-soft'}`}>
+            <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)} className={`min-h-10 shrink-0 rounded-full px-3 text-sm font-semibold sm:px-4 ${tab === t ? 'bg-brand text-brand-ink' : 'text-soft'}`}>
               {TABS[t]}{t === 'files' && stop.documentCount > 0 && ` (${stop.documentCount})`}
             </button>
           ))}
@@ -32,7 +37,8 @@ export function StopSheet({ itinerary, stop, dayId, onClose }: { itinerary: Itin
       <div hidden={tab !== 'details'}><DetailsForm itinerary={itinerary} stop={stop} dayId={stop?.dayId ?? dayId!} version={version} onSaved={saved} onClose={onClose} /></div>
       {stop && <div hidden={tab !== 'booking'}><BookingForm stop={stop} version={version} onSaved={saved} readOnly={!canEdit} /></div>}
       {stop && tab === 'files' && <StopDocuments stop={stop} />}
-      {stop && tab === 'photo' && <Picture stop={stop} />}
+      {stop && tab === 'costs' && <StopCosts stop={stop} />}
+      {stop && tab === 'photo' && <><Picture stop={stop} /><h3 className="mt-6 mb-3 font-semibold">Photos from this stop</h3><StopPhotos stop={stop} /></>}
     </Sheet>
   );
 }
@@ -132,11 +138,18 @@ function LockedTime({ label, value, guess, onChange }: { label: string; value: s
 function BookingForm({ stop, version, onSaved, readOnly }: { stop: Stop; version: number; onSaved: (it: Itinerary) => void; readOnly: boolean }) {
   const { trip } = useTrip();
   const [b, setB] = useState<Booking>(stop.booking);
+  const { online } = useNet();
+  const qc = useQueryClient();
   const save = useChange(trip.id);
+  // Only the status can be changed without a connection. It is sent later if need be.
+  const status = useMutation({
+    mutationFn: () => act({ tripId: trip.id, kind: 'booking', method: 'PATCH', path: `/trips/${trip.id}/stops/${stop.id}/booking`, body: { status: b.status, from: stop.booking.status } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['trips', trip.id] }),
+  });
   const set = (patch: Partial<Booking>) => { setB({ ...b, ...patch }); if (save.isSuccess) save.reset(); };
   const labels = { booked: 'Booked', not_booked: 'Not booked', not_needed: 'No booking needed' };
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.mutate({ method: 'PUT', path: `/stops/${stop.id}/booking`, body: { ...b, version } }, { onSuccess: onSaved }); }}>
+    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); if (!online) return status.mutate(); save.mutate({ method: 'PUT', path: `/stops/${stop.id}/booking`, body: { ...b, version } }, { onSuccess: onSaved }); }}>
       <fieldset disabled={readOnly} className="space-y-4">
         <div>
           <span className="mb-1 block text-sm font-medium">Status</span>
@@ -144,6 +157,8 @@ function BookingForm({ stop, version, onSaved, readOnly }: { stop: Stop; version
             {BOOKING_STATUSES.map((s) => <option key={s} value={s}>{labels[s]}</option>)}
           </Select>
         </div>
+      </fieldset>
+      <fieldset disabled={readOnly || !online} className="space-y-4">
         <Input label="Confirmation number" value={b.reference} maxLength={120} autoComplete="off" onChange={(e) => set({ reference: e.target.value })} />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Check-in from" type="time" value={b.checkIn} onChange={(e) => set({ checkIn: e.target.value })} />
@@ -153,11 +168,12 @@ function BookingForm({ stop, version, onSaved, readOnly }: { stop: Stop; version
         <TextArea label="Booking notes" value={b.notes} onChange={(notes) => set({ notes })} />
       </fieldset>
       {stop.booking.url && <a href={stop.booking.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center gap-2 font-semibold text-brand underline">Open booking website <ExternalLink size={16} aria-hidden /></a>}
-      <ErrorText error={save.error} />
+      {!online && !readOnly && <p className="text-sm text-soft">You're offline, so only the status can be changed. It will sync later.</p>}
+      <ErrorText error={save.error ?? status.error} />
       {!readOnly && (
         <div className="flex items-center gap-3">
-          <Button type="submit" disabled={save.isPending}>Save booking</Button>
-          {save.isSuccess && <span role="status" className="text-sm text-brand">Saved</span>}
+          <Button type="submit" disabled={save.isPending || status.isPending}>Save booking</Button>
+          {(save.isSuccess || status.isSuccess) && <span role="status" className="text-sm text-brand">Saved</span>}
         </div>
       )}
     </form>
@@ -190,7 +206,7 @@ function Picture({ stop }: { stop: Stop }) {
   });
   return (
     <div className="space-y-4">
-      {stop.coverId ? <img src={`/api/trips/${trip.id}/images/${stop.coverId}`} alt={`${stop.name}`} className="max-h-80 w-full rounded-2xl object-cover" /> : <p className="text-sm text-soft">No picture yet.</p>}
+      {stop.coverId ? <CachedImage path={`/trips/${trip.id}/images/${stop.coverId}?size=full`} alt={stop.name} className="max-h-80 w-full rounded-2xl object-cover" /> : <p className="text-sm text-soft">No cover picture yet.</p>}
       {canEdit && (
         <>
           <form className="flex items-end gap-2" onSubmit={(e) => { e.preventDefault(); change.mutate(url, { onSuccess: () => setUrl('') }); }}>

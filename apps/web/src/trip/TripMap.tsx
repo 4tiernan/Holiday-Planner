@@ -1,15 +1,12 @@
-import { decodePolyline, greatCircle, type Itinerary, type Mode, type Stop } from '@hp/shared';
-import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
+import type { Itinerary, Mode } from '@hp/shared';
+import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { addLegLayers, legLines, locatedStops } from './mapData.ts';
 import { MODE_INFO } from './modes.tsx';
 
-setWorkerUrl(workerUrl);
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const BED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 5v15M2 10h17a3 3 0 0 1 3 3v7M2 17h20M7 10v3"/></svg>';
-
-type Located = Stop & { lat: number; lng: number };
 
 export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary: Itinerary; selectedId: string | null; onSelect: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -19,32 +16,8 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
   const select = useRef(onSelect);
   select.current = onSelect;
 
-  // Longitudes continue past 180 so a trip over the date line stays in one piece.
-  const stops = useMemo(() => {
-    let prev: number | undefined;
-    return itinerary.stops.filter((s): s is Located => s.lat !== null).map((s) => {
-      const lng: number = prev === undefined ? s.lng : s.lng + Math.round((prev - s.lng) / 360) * 360;
-      prev = lng;
-      return { ...s, lng };
-    });
-  }, [itinerary.stops]);
-
-  const lines = useMemo(() => {
-    const at = new Map(stops.map((s) => [s.id, s]));
-    const pairs = new Map(itinerary.legs.map((l) => [[l.fromId, l.toId].sort().join(), l]));
-    return {
-      type: 'FeatureCollection' as const,
-      features: [...pairs.values()].map((l) => {
-        const [a, b] = [at.get(l.fromId)!, at.get(l.toId)!];
-        const line = l.polyline ? decodePolyline(l.polyline) : l.mode === 'fly' ? greatCircle(a, b) : [[a.lng, a.lat], [b.lng, b.lat]];
-        const shift = Math.round((a.lng - line[0]![0]!) / 360) * 360;
-        return {
-          type: 'Feature' as const, properties: { mode: l.mode },
-          geometry: { type: 'LineString' as const, coordinates: line.map(([x, y]) => [x! + shift, y!]) },
-        };
-      }),
-    };
-  }, [itinerary.legs, stops]);
+  const stops = useMemo(() => locatedStops(itinerary), [itinerary]);
+  const lines = useMemo(() => legLines(itinerary, stops), [itinerary, stops]);
 
   useEffect(() => {
     let m: MapLibre;
@@ -56,14 +29,7 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
     }
     m.addControl(new NavigationControl({ visualizePitch: false }), 'top-right');
     m.on('load', () => {
-      m.addSource('legs', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      m.addLayer({ id: 'legs-casing', type: 'line', source: 'legs', filter: ['==', ['get', 'mode'], 'drive'], layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': '#ffffff', 'line-width': 7 } });
-      for (const [mode, info] of Object.entries(MODE_INFO))
-        m.addLayer({
-          id: `legs-${mode}`, type: 'line', source: 'legs', filter: ['==', ['get', 'mode'], mode],
-          layout: { 'line-join': 'round', ...(!info.dash && { 'line-cap': 'round' as const }) },
-          paint: { 'line-color': info.color, 'line-width': 4, ...(info.dash && { 'line-dasharray': info.dash }) },
-        });
+      addLegLayers(m);
       setMap(m);
     });
     return () => {

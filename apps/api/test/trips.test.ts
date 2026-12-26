@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { auditLog, tripInvites } from '../src/db/schema.ts';
@@ -33,6 +34,21 @@ describe('permissions', () => {
       (await owner.request('POST', `/trips/${trip}/documents?name=a.txt`, Buffer.from('hello'))).json().id as string;
     const [doc, doc2] = [await upload(), await upload()];
     const booking = { status: 'booked', reference: 'X', url: '', checkIn: '', checkOut: '', notes: '', version: 1 };
+    const people = (await owner.request('GET', `/trips/${trip}/participants`)).json() as { id: string }[];
+    const [p1, p2] = [people[0]!.id, people[1]!.id];
+    const expense = {
+      description: 'Lunch', category: 'food', amount: 3000, currency: 'AUD', rate: 1, paidBy: p1, date: '2027-01-10', stopId: null,
+      splitMode: 'even', shares: [{ participantId: p1, amount: 0 }, { participantId: p2, amount: 0 }], estimate: false, editorsOnly: false,
+    };
+    const addExpense = async () => { const id = randomUUID(); await owner.request('POST', `/trips/${trip}/expenses`, { id, ...expense }); return id; };
+    const [exp, exp2] = [await addExpense(), await addExpense()];
+    const pay = { fromId: p2, toId: p1, amount: 500, date: '2027-01-11' };
+    const payment = (await owner.request('POST', `/trips/${trip}/payments`, pay)).json().payments[0].id;
+    const item = (await owner.request('POST', `/trips/${trip}/packing`, { name: 'Hats' })).json().id;
+    const item2 = (await owner.request('POST', `/trips/${trip}/packing`, { name: 'Socks' })).json().id;
+    const photo = (await owner.request('POST', `/trips/${trip}/photos`, png)).json().id;
+    const photo2 = (await owner.request('POST', `/trips/${trip}/photos`, png)).json().id;
+    const vehicle = { kind: 'fuel', consumption: 8, price: 1.9, publicPrice: 0, publicPct: 0, bufferPct: 10 };
     // [method, path, body, status for viewer, status for editor]
     const matrix: [string, string, unknown, number, number][] = [
       ['GET', '', undefined, 200, 200],
@@ -68,6 +84,24 @@ describe('permissions', () => {
       ['PATCH', `/documents/${doc}`, { name: 'c' }, 403, 200],
       ['GET', `/documents/${doc}/content`, undefined, 200, 200],
       ['DELETE', `/documents/${doc2}`, undefined, 403, 204],
+      ['PATCH', `/stops/${stop2}/booking`, { status: 'not_booked', from: 'booked' }, 403, 200],
+      ['GET', '/expenses', undefined, 200, 200],
+      ['POST', '/expenses', { id: randomUUID(), ...expense }, 403, 201],
+      ['PUT', `/expenses/${exp}`, { ...expense, version: 1 }, 403, 200],
+      ['DELETE', `/expenses/${exp2}`, undefined, 403, 200],
+      ['POST', '/payments', pay, 403, 201],
+      ['DELETE', `/payments/${payment}`, undefined, 403, 200],
+      ['PUT', '/vehicle', vehicle, 403, 200],
+      ['GET', '/packing', undefined, 200, 200],
+      ['POST', '/packing', { name: 'Torch' }, 403, 201],
+      ['PATCH', `/packing/${item}`, { done: true }, 403, 200],
+      ['DELETE', `/packing/${item2}`, undefined, 403, 204],
+      ['GET', '/photos', undefined, 200, 200],
+      ['POST', '/photos', png, 403, 201],
+      ['PATCH', `/photos/${photo}`, { caption: 'x' }, 403, 200],
+      ['GET', `/photos/${photo}/content`, undefined, 200, 200],
+      ['DELETE', `/photos/${photo2}`, undefined, 403, 204],
+      ['GET', '/export', undefined, 200, 200],
       ['DELETE', '', undefined, 403, 403],
     ];
     // A new trip route must be added here before this suite passes.

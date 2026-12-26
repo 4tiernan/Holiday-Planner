@@ -10,8 +10,12 @@ import { HttpError } from './lib/errors.ts';
 import { FileStore } from './lib/files.ts';
 import type { SafeFetchOptions } from './lib/safe-fetch.ts';
 import { authRoutes } from './modules/auth.ts';
+import { exportRoutes } from './modules/export.ts';
 import { fileRoutes } from './modules/files.ts';
 import { itineraryRoutes } from './modules/itinerary.ts';
+import { moneyRoutes } from './modules/money.ts';
+import { packingRoutes } from './modules/packing.ts';
+import { photoRoutes } from './modules/photos.ts';
 import { sharingRoutes } from './modules/sharing.ts';
 import { tripRoutes } from './modules/trips.ts';
 import { security } from './plugins/security.ts';
@@ -19,6 +23,7 @@ import { web } from './plugins/web.ts';
 import { Cache, fetchJson as realFetchJson, type FetchJson } from './services/external.ts';
 import { GeocodingService } from './services/geocoding.ts';
 import { ItineraryService } from './services/itinerary.ts';
+import { RatesService } from './services/rates.ts';
 import { RoutingService } from './services/routing.ts';
 import { TripEvents } from './services/trip-events.ts';
 import { WeatherService } from './services/weather.ts';
@@ -49,6 +54,7 @@ export async function buildApp({
   app.decorate('tripEvents', tripEvents);
   app.decorate('geocoding', new GeocodingService(cache, fetchJson, config.photonUrl));
   app.decorate('weather', new WeatherService(cache, fetchJson));
+  app.decorate('rates', new RatesService(cache, fetchJson));
   app.decorate('itinerary', new ItineraryService(db, routing, tripEvents, (err) => app.log.warn({ err }, 'route lookup failed')));
   app.decorate('safeFetchOverrides', safeFetchOverrides);
   app.removeContentTypeParser('text/plain'); // JSON only
@@ -83,7 +89,7 @@ export async function buildApp({
   await app.register(tripRoutes, { prefix: '/api' });
   await app.register(sharingRoutes, { prefix: '/api' });
   await app.register(itineraryRoutes, { prefix: '/api' });
-  await app.register(fileRoutes, { prefix: '/api' });
+  for (const routes of [fileRoutes, moneyRoutes, packingRoutes, photoRoutes, exportRoutes]) await app.register(routes, { prefix: '/api' });
   await web(app);
 
   const prune = () => {

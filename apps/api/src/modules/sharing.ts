@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, or } from 'drizzle-orm';
+import { and, asc, count, eq, gt, or, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import {
@@ -221,8 +221,16 @@ export async function sharingRoutes(app: FastifyInstance) {
 
   app.delete('/trips/:tripId/participants/:participantId', editor, async (req, reply) => {
     const { participantId } = req.params as { participantId: string };
-    const gone = db.delete(participants).where(participantWhere(req.trip.id, participantId)).run();
-    if (!gone.changes) throw notFound();
+    db.transaction((tx) => {
+      const person = tx.select().from(participants).where(participantWhere(req.trip.id, participantId)).get();
+      if (!person) throw notFound();
+      const used = tx.get<{ n: number }>(sql`SELECT
+        EXISTS (SELECT 1 FROM expenses WHERE paid_by = ${participantId})
+        OR EXISTS (SELECT 1 FROM expense_shares WHERE participant_id = ${participantId})
+        OR EXISTS (SELECT 1 FROM payments WHERE from_id = ${participantId} OR to_id = ${participantId}) AS n`);
+      if (used?.n) throw new HttpError(409, 'has_expenses', `${person.name} is part of some expenses. Change or delete those first`);
+      tx.delete(participants).where(participantWhere(req.trip.id, participantId)).run();
+    });
     audit(req, 'trip.participant_removed', { tripId: req.trip.id, detail: { participant: participantId } });
     return reply.code(204).send();
   });
