@@ -57,6 +57,13 @@ People without an account can share costs too. Add them under **More**, then **W
 
 **More** has **Print itinerary** and **Print map**, and a ZIP download of the whole trip.
 
+Both are laid out for A4:
+
+- **Itinerary:** emergency information and an overview come first, then each day.
+- **Map:** the whole trip on one page with a numbered list of stops. It chooses portrait or landscape to suit the shape of your trip. If your browser doesn't switch by itself, pick the one shown at the top of the page.
+
+Leave the scale at 100%. To keep a copy on your phone or computer, choose **Save as PDF** as the printer.
+
 ## Without signal
 
 1. Open the site on your phone and add it to the home screen (on iPhone: Safari, Share, Add to Home Screen). Do this first: on iPhone the installed app keeps its own storage, separate from Safari.

@@ -60,13 +60,16 @@
   .map-pin-selected { outline: 4px solid #fbbf24; z-index: 5; }
 }
 
+@layer components {
+  .print-pin { min-width: 21px; height: 21px; padding: 0 4px; border-width: 1.5px; font-size: 11px; box-shadow: none; }
+}
+
 /* Paper is always white, whatever theme the screen is using. */
 .print-sheet {
   --c-bg: #fff; --c-card: #fff; --c-line: #bbb; --c-ink: #111; --c-soft: #444; --c-brand: #0f766e; --c-brand-ink: #fff; --c-tint: #eef6f4; --c-danger: #b42318;
   background: #fff; color: #111; color-scheme: light;
 }
 @media print {
-  @page { margin: 12mm; }
   body { background: #fff; }
   * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }

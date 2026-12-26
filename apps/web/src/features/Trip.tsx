@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { roleAtLeast, type Contact, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
-import { Check, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { Check, CircleUserRound, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
@@ -104,6 +104,11 @@ function People({ trip }: { trip: Trip }) {
   const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => load<Member[]>(`${base}/members`) });
   const invites = useQuery({ queryKey: ['trips', trip.id, 'invites'], queryFn: () => api<Invite[]>('GET', `${base}/invites`), enabled: isOwner });
   const contacts = useQuery({ queryKey: ['trips', trip.id, 'contacts'], queryFn: () => api<Contact[]>('GET', `${base}/contacts`), enabled: isOwner });
+  const [email, setEmail] = useState('');
+  const typed = email.trim().toLowerCase();
+  // Gone once a whole address is in the box.
+  const suggested = typed && !contacts.data?.some((c) => c.email === typed)
+    ? contacts.data?.filter((c) => c.email.includes(typed) || c.displayName.toLowerCase().includes(typed)).slice(0, 6) : undefined;
   const [made, setMade] = useState<{ link: string; email: string; expiresAt: number; permanent: boolean }>();
   const refresh = () => qc.invalidateQueries({ queryKey: ['trips', trip.id] });
 
@@ -156,7 +161,7 @@ function People({ trip }: { trip: Trip }) {
             const form = e.currentTarget;
             const temporary = (e.nativeEvent as SubmitEvent).submitter?.id === 'temporary';
             const body = formValues(e);
-            const done = { onSuccess: () => form.reset() };
+            const done = { onSuccess: () => { form.reset(); setEmail(''); } };
             act.reset(); invite.reset(); setMade(undefined);
             if (temporary) invite.mutate(body, done);
             else act.mutate({ method: 'POST', path: '/members', body }, {
@@ -165,10 +170,23 @@ function People({ trip }: { trip: Trip }) {
               onError: (err) => { if (err instanceof ApiError && err.code === 'no_such_user') { act.reset(); invite.mutate({ ...body, permanent: true }, done); } },
             });
           }}>
-            <div className="flex flex-wrap items-end gap-2">
-              <Input className="min-w-48 flex-1" label="Invite someone" name="email" type="email" placeholder="Their email" autoComplete="off" list="contacts" required />
-              <datalist id="contacts">{contacts.data?.map((c) => <option key={c.email} value={c.email}>{c.displayName}</option>)}</datalist>
-              <Select label="Access" name="role"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
+            <div className="flex flex-wrap items-start gap-2">
+              <div className="min-w-full flex-1 space-y-2 sm:min-w-48">
+                <Input label="Invite someone" name="email" type="email" placeholder="Their name or email" autoComplete="off" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                {suggested && suggested.length > 0 && (
+                  <ul aria-label="People with an account" className="divide-y divide-line rounded-xl border border-line">
+                    {suggested.map((c) => (
+                      <li key={c.email}>
+                        <button type="button" onClick={() => setEmail(c.email)} className="flex min-h-11 w-full items-start gap-2 px-3 py-2 text-left">
+                          <CircleUserRound size={16} className="mt-1 shrink-0 text-soft" aria-hidden />
+                          <span className="min-w-0"><span className="block font-medium break-words">{c.displayName}</span><span className="block text-sm break-all text-soft">{c.email}</span></span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+              <Select label="Access" name="role" className="sm:mt-6"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={act.isPending}>Add</Button>
