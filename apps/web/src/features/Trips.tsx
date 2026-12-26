@@ -5,11 +5,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
+import { formatDate } from '../format.ts';
 import { formValues } from './Auth.tsx';
-
-/** Plain calendar date: formatted in UTC so the viewer's timezone cannot shift the day. */
-export const formatDate = (d: string) =>
-  new Date(`${d}T00:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
 export function Trips() {
   const trips = useQuery({ queryKey: ['trips'], queryFn: () => api<Trip[]>('GET', '/trips') });
@@ -61,7 +58,8 @@ function NewTrip({ onCancel }: { onCancel: () => void }) {
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => create.mutate(formValues(e))}>
         <Input className="sm:col-span-2" label="Trip name" name="name" required maxLength={120} autoFocus placeholder="South Island road trip" error={f.name} />
         <Input label="First day" name="startDate" type="date" required error={f.startDate} />
-        <Input label="Trip currency" name="currency" defaultValue="AUD" required maxLength={3} hint="Costs are settled in this currency" error={f.currency} />
+        <Input label="Number of days" name="days" type="number" inputMode="numeric" min={1} max={120} defaultValue={7} required hint="You can add or remove days later" error={f.days} />
+        <Input className="sm:col-span-2" label="Trip currency" name="currency" defaultValue="AUD" required maxLength={3} hint="Costs are settled in this currency" error={f.currency} />
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
           <Button type="submit" disabled={create.isPending}>Create trip</Button>
           <Button kind="plain" onClick={onCancel}>Cancel</Button>

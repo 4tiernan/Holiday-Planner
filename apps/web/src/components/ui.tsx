@@ -54,3 +54,7 @@ export const ErrorText = ({ error }: { error: unknown }) =>
   error ? <p role="alert" className="text-sm font-medium text-danger">{(error as Error).message}</p> : null;
 
 export const Loading = () => <p className="p-8 text-center text-soft" role="status">Loading…</p>;
+
+/** Navigation tab: bottom bar on phones, pills on larger screens. */
+export const tab = ({ isActive }: { isActive: boolean }) =>
+  `flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm ${isActive ? 'text-brand sm:bg-tint' : 'text-soft'}`;

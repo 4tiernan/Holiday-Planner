@@ -1,38 +1,23 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { roleAtLeast, type Invite, type Member, type Participant, type Role, type Trip, type User } from '@hp/shared';
-import { ArrowLeft, Check, Copy, Trash2, X } from 'lucide-react';
+import { roleAtLeast, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
+import { Check, Copy, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
-import { Link, useNavigate, useOutletContext, useParams } from 'react-router';
+import { useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
-import { Button, Card, ErrorText, Input, Loading, Select, TextArea } from '../components/ui.tsx';
+import { Button, Card, ErrorText, Input, Select, TextArea } from '../components/ui.tsx';
 import { formValues } from './Auth.tsx';
-import { formatDate } from './Trips.tsx';
+import { useTrip } from '../trip/data.ts';
 
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Can view', editor: 'Can edit', owner: 'Owner' };
 
-export function TripPage() {
-  const { tripId = '' } = useParams();
-  const trip = useQuery({ queryKey: ['trips', tripId], queryFn: () => api<Trip>('GET', `/trips/${tripId}`) });
-  if (trip.isPending) return <Loading />;
-  if (!trip.data)
-    return (
-      <div className="space-y-3">
-        <ErrorText error={trip.error instanceof ApiError && trip.error.status === 404 ? new Error("This trip doesn't exist, or you don't have access to it") : trip.error} />
-        <Link to="/" className="font-semibold text-brand underline">Back to your trips</Link>
-      </div>
-    );
-  const t = trip.data;
+export function MoreView() {
+  const { trip } = useTrip();
   return (
-    <div className="space-y-5">
-      <header>
-        <Link to="/" className="mb-2 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-soft"><ArrowLeft size={16} aria-hidden /> Trips</Link>
-        <h1 className="text-3xl font-bold break-words">{t.name}</h1>
-        <p className="text-soft">Starts {formatDate(t.startDate)}</p>
-      </header>
-      <Details key={t.id} trip={t} />
-      <People trip={t} />
-      <Participants trip={t} />
-      {t.role === 'owner' && <DeleteTrip trip={t} />}
+    <div className="mx-auto max-w-3xl space-y-5 px-4 py-5">
+      <Details key={trip.id} trip={trip} />
+      <People trip={trip} />
+      <Participants trip={trip} />
+      {trip.role === 'owner' && <DeleteTrip trip={trip} />}
     </div>
   );
 }
@@ -50,6 +35,7 @@ function Details({ trip }: { trip: Trip }) {
       setDraft(t);
       qc.setQueryData(['trips', trip.id], t);
       void qc.invalidateQueries({ queryKey: ['trips'], exact: true });
+      void qc.invalidateQueries({ queryKey: ['trips', trip.id, 'itinerary'] });
     },
   });
   const conflict = save.error instanceof ApiError && save.error.code === 'version_conflict';
@@ -80,7 +66,7 @@ function Details({ trip }: { trip: Trip }) {
 }
 
 function People({ trip }: { trip: Trip }) {
-  const me = useOutletContext<User>();
+  const { user: me } = useTrip();
   const qc = useQueryClient();
   const navigate = useNavigate();
   const isOwner = trip.role === 'owner';

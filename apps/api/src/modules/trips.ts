@@ -2,7 +2,7 @@ import { and, asc, eq, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { tripCreateSchema, tripUpdateSchema, type Trip } from '@hp/shared';
-import { tripMembers, trips, users } from '../db/schema.ts';
+import { days, documents, images, stops, tripMembers, trips, users } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { HttpError } from '../lib/errors.ts';
 import { joinTrip } from './sharing.ts';
@@ -30,13 +30,16 @@ export async function tripRoutes(app: FastifyInstance) {
   app.get('/trips', async (req) => tripsFor(req.userId));
 
   app.post('/trips', async (req, reply) => {
-    const body = tripCreateSchema.parse(req.body);
+    const { days: dayCount, ...body } = tripCreateSchema.parse(req.body);
     const id = randomUUID();
     const now = Date.now();
     db.transaction((tx) => {
       const user = tx.select().from(users).where(eq(users.id, req.userId)).get()!;
       tx.insert(trips).values({ id, ...body, createdAt: now, updatedAt: now }).run();
       joinTrip(tx, id, user, 'owner');
+      tx.insert(days)
+        .values(Array.from({ length: dayCount }, (_, position) => ({ id: randomUUID(), tripId: id, position })))
+        .run();
     });
     audit(req, 'trip.created', { tripId: id });
     return reply.code(201).send(tripsFor(req.userId, id)[0]);
@@ -59,7 +62,14 @@ export async function tripRoutes(app: FastifyInstance) {
   });
 
   app.delete('/trips/:tripId', { config: { tripRole: 'owner' } }, async (req, reply) => {
-    db.delete(trips).where(eq(trips.id, req.trip.id)).run();
+    const covers = db.select({ id: images.id }).from(images).where(eq(images.tripId, req.trip.id)).all();
+    const docs = db.select({ id: documents.id }).from(documents).where(eq(documents.tripId, req.trip.id)).all();
+    db.transaction((tx) => {
+      tx.delete(stops).where(eq(stops.tripId, req.trip.id)).run(); // before the days they belong to
+      tx.delete(trips).where(eq(trips.id, req.trip.id)).run();
+    });
+    await app.files.removeImages(covers.map((i) => i.id));
+    await app.files.removeDocuments(docs.map((d) => d.id));
     audit(req, 'trip.deleted', { tripId: req.trip.id });
     return reply.code(204).send();
   });

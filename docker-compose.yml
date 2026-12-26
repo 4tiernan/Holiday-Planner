@@ -9,6 +9,8 @@ services:
       APP_SECRET: ${APP_SECRET:?Set APP_SECRET in .env}
       REGISTRATION_INVITE_CODE: ${REGISTRATION_INVITE_CODE:-}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+      OSRM_URL: ${OSRM_URL:-https://router.project-osrm.org}
+      PHOTON_URL: ${PHOTON_URL:-https://photon.komoot.io}
     volumes:
       - data:/data
     init: true

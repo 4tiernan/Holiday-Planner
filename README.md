@@ -2,7 +2,13 @@
 
 A private, self-hosted trip planner for the family. It runs as one container on a Proxmox VM behind a Cloudflare Tunnel.
 
-**Status:** milestone 1 of 6. Accounts, two-factor sign-in, trips and sharing work. The itinerary and map come next.
+**Status:** milestone 3 of 6. These work now:
+
+- Accounts, two-factor sign-in, trips and sharing
+- Day-by-day itinerary with drag-and-drop, timezones, travel times and a live map
+- Bookings, documents, stop pictures and weather
+
+Expenses and fuel come next, then offline use, photos and printing.
 
 ## Run it on your PC
 
@@ -93,13 +99,13 @@ Schedule backups of the whole VM in Proxmox. They include `.env`, which holds `A
 docker compose exec app node dist/cli.js backup
 ```
 
-The newest 7 are kept in the data volume under `/data/backups`. To restore one:
+This also covers uploaded documents and pictures. The newest 7 are kept in the data volume under `/data/backups`, so they protect against mistakes but not a failed disk. Keep the Proxmox backups for that. To restore one:
 
 ```
 docker compose run --rm --entrypoint ls app /data/backups
 docker compose down
 docker compose run --rm --entrypoint sh app -c \
-  'rm -f /data/planner.db-wal /data/planner.db-shm && cp /data/backups/<name>/planner.db /data/planner.db'
+  'rm -f /data/planner.db-wal /data/planner.db-shm && cp /data/backups/<name>/planner.db /data/planner.db && cp -r /data/backups/<name>/files/. /data/files/'
 docker compose up -d --wait
 ```
 
@@ -112,11 +118,26 @@ docker compose up -d --wait
 docker compose exec app node dist/cli.js reset-password <email or username>
 ```
 
+## Outside services
+
+All are free and need no key. The server, not your phone, contacts all of them except the map.
+
+| Service | Used for | What it receives |
+|---|---|---|
+| OpenFreeMap | Map background | Your device's IP address and the area you view |
+| OSRM public server | Driving routes | Coordinates of stops |
+| Photon | Place search | What you type in the search box |
+| Open-Meteo | Weather | Rounded coordinates and dates |
+
+You can point `OSRM_URL` and `PHOTON_URL` in `.env` at your own servers.
+
 ## Security design
 
 - Every route needs a session unless it is marked public. Only sign-in, registration and the health check are, plus the app's static files, which hold no user data. A test checks every registered route.
 - Every trip route must declare a minimum role or the server will not start. Outsiders get `404`, so they cannot tell whether a trip exists.
 - Passwords use Argon2id. Session and invite tokens are stored only as hashes, and two-factor secrets are encrypted.
 - State-changing requests must come from `APP_ORIGIN`.
+- Pictures fetched from a web address can only come from public internet addresses. The address is checked after DNS lookup and again on every redirect, and the picture is re-encoded.
+- Uploads are identified by their content, stored under random names, and always sent as downloads after a permission check.
 - `CF-Connecting-IP` is believed only from `TRUSTED_PROXY_IPS`.
 - Sign-ins and trip changes are recorded in the `audit_log` table.

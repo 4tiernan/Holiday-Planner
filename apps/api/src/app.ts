@@ -7,11 +7,21 @@ import type { Db } from './db/index.ts';
 import { sessions } from './db/schema.ts';
 import { randomToken } from './lib/crypto.ts';
 import { HttpError } from './lib/errors.ts';
+import { FileStore } from './lib/files.ts';
+import type { SafeFetchOptions } from './lib/safe-fetch.ts';
 import { authRoutes } from './modules/auth.ts';
+import { fileRoutes } from './modules/files.ts';
+import { itineraryRoutes } from './modules/itinerary.ts';
 import { sharingRoutes } from './modules/sharing.ts';
 import { tripRoutes } from './modules/trips.ts';
 import { security } from './plugins/security.ts';
 import { web } from './plugins/web.ts';
+import { Cache, fetchJson as realFetchJson, type FetchJson } from './services/external.ts';
+import { GeocodingService } from './services/geocoding.ts';
+import { ItineraryService } from './services/itinerary.ts';
+import { RoutingService } from './services/routing.ts';
+import { TripEvents } from './services/trip-events.ts';
+import { WeatherService } from './services/weather.ts';
 
 export interface AppOptions {
   config: Config;
@@ -21,12 +31,26 @@ export interface AppOptions {
   setupCode?: string;
   /** Used by tests to check every registered route. */
   onRoute?: (route: RouteOptions) => void;
+  /** Replaced in tests so they never touch the network. */
+  fetchJson?: FetchJson;
+  safeFetchOverrides?: Partial<SafeFetchOptions>;
 }
 
-export async function buildApp({ config, db, logger = false, setupCode = randomToken(12), onRoute }: AppOptions) {
-  const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: false });
+export async function buildApp({
+  config, db, logger = false, setupCode = randomToken(12), onRoute, fetchJson = realFetchJson, safeFetchOverrides = {},
+}: AppOptions) {
+  const app = Fastify({ logger, bodyLimit: 64 * 1024, trustProxy: false, forceCloseConnections: true });
   app.decorate('db', db);
   app.decorate('cfg', config);
+  const cache = new Cache(db);
+  const tripEvents = new TripEvents();
+  const routing = new RoutingService(cache, fetchJson, config.osrmUrl);
+  app.decorate('files', new FileStore(config.dataDir));
+  app.decorate('tripEvents', tripEvents);
+  app.decorate('geocoding', new GeocodingService(cache, fetchJson, config.photonUrl));
+  app.decorate('weather', new WeatherService(cache, fetchJson));
+  app.decorate('itinerary', new ItineraryService(db, routing, tripEvents, (err) => app.log.warn({ err }, 'route lookup failed')));
+  app.decorate('safeFetchOverrides', safeFetchOverrides);
   app.removeContentTypeParser('text/plain'); // JSON only
 
   app.setErrorHandler((err: FastifyError | HttpError | ZodError, req, reply) => {
@@ -37,6 +61,7 @@ export async function buildApp({ config, db, logger = false, setupCode = randomT
     if (err instanceof HttpError)
       return reply.code(err.statusCode).send({ error: err.code, message: err.message, ...err.extra });
     const status = err.statusCode ?? 500;
+    if (status === 413) return reply.code(413).send({ error: 'too_large', message: 'That file is too large' });
     if (status === 429)
       return reply.code(429).send({ error: 'rate_limited', message: 'Too many requests. Please wait and try again' });
     if (status >= 400 && status < 500) return reply.code(status).send({ error: 'bad_request', message: 'Bad request' });
@@ -48,13 +73,23 @@ export async function buildApp({ config, db, logger = false, setupCode = randomT
   if (onRoute) app.addHook('onRoute', onRoute);
   await security(app);
 
+  // Any successful change to a trip refreshes everyone who has it open.
+  app.addHook('onResponse', async (req, reply) => {
+    if (req.trip && req.method !== 'GET' && req.method !== 'HEAD' && reply.statusCode < 400) tripEvents.changed(req.trip.id);
+  });
+
   app.get('/api/health', { config: { public: true } }, async () => ({ status: 'ok' }));
   await app.register(authRoutes, { prefix: '/api/auth', setupCode });
   await app.register(tripRoutes, { prefix: '/api' });
   await app.register(sharingRoutes, { prefix: '/api' });
+  await app.register(itineraryRoutes, { prefix: '/api' });
+  await app.register(fileRoutes, { prefix: '/api' });
   await web(app);
 
-  const prune = () => db.delete(sessions).where(lt(sessions.expiresAt, Date.now())).run();
+  const prune = () => {
+    db.delete(sessions).where(lt(sessions.expiresAt, Date.now())).run();
+    cache.prune();
+  };
   const timer = setInterval(prune, 3_600_000);
   timer.unref();
   app.addHook('onClose', () => clearInterval(timer));

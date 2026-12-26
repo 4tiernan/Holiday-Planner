@@ -1,3 +1,4 @@
+import sharp from 'sharp';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { auditLog, tripInvites } from '../src/db/schema.ts';
 import { PASSWORD, makeApp, type Client } from './helpers.ts';
@@ -19,6 +20,19 @@ describe('permissions', () => {
   it('enforces the role matrix on every trip route', async () => {
     const invite = await newInvite();
     const participant = (await owner.request('POST', `/trips/${trip}/participants`, { name: 'Gran' })).json().id;
+    const plan = (await owner.request('GET', `/trips/${trip}/itinerary`)).json();
+    const day = plan.days[0].id;
+    const at = { lat: -43.53, lng: 172.63 };
+    const addStop = async (name: string) =>
+      (await owner.request('POST', `/trips/${trip}/stops`, { dayId: day, kind: 'visit', name, ...at })).json().id as string;
+    const [stop, stop2, spare] = [await addStop('A'), await addStop('B'), await addStop('C')];
+    const blank = (await owner.request('POST', `/trips/${trip}/days`, { position: 1 })).json().days[1].id;
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer();
+    const cover = (await owner.request('PUT', `/trips/${trip}/stops/${stop}/cover`, png)).json().stops[0].coverId;
+    const upload = async () =>
+      (await owner.request('POST', `/trips/${trip}/documents?name=a.txt`, Buffer.from('hello'))).json().id as string;
+    const [doc, doc2] = [await upload(), await upload()];
+    const booking = { status: 'booked', reference: 'X', url: '', checkIn: '', checkOut: '', notes: '', version: 1 };
     // [method, path, body, status for viewer, status for editor]
     const matrix: [string, string, unknown, number, number][] = [
       ['GET', '', undefined, 200, 200],
@@ -34,13 +48,34 @@ describe('permissions', () => {
       ['POST', '/participants', { name: 'Kid' }, 403, 201],
       ['PATCH', `/participants/${participant}`, { name: 'Nan' }, 403, 200],
       ['DELETE', `/participants/${participant}`, undefined, 403, 204],
+      ['GET', '/itinerary', undefined, 200, 200],
+      ['GET', '/weather', undefined, 200, 200],
+      ['POST', '/days', { position: 1 }, 403, 201],
+      ['PATCH', `/days/${day}`, { title: 'Go', version: 1 }, 403, 200],
+      ['DELETE', `/days/${blank}`, undefined, 403, 200],
+      ['POST', '/stops', { dayId: day, kind: 'visit', name: 'D' }, 403, 201],
+      ['PATCH', `/stops/${stop}`, { name: 'AA', version: 1 }, 403, 200],
+      ['POST', `/stops/${stop}/move`, { dayId: day, index: 1 }, 403, 200],
+      ['PUT', `/stops/${stop2}/booking`, booking, 403, 200],
+      ['PUT', `/legs/${stop}/${stop2}`, { mode: 'walk', distanceKm: null, durationMin: null }, 403, 200],
+      ['PUT', `/stops/${stop2}/cover`, png, 403, 200],
+      ['POST', `/stops/${stop2}/cover-from-url`, { url: 'http://127.0.0.1/x' }, 403, 422],
+      ['GET', `/images/${cover}`, undefined, 200, 200],
+      ['DELETE', `/stops/${stop}/cover`, undefined, 403, 200],
+      ['DELETE', `/stops/${spare}`, undefined, 403, 200],
+      ['GET', '/documents', undefined, 200, 200],
+      ['POST', '/documents?name=b.txt', Buffer.from('hi'), 403, 201],
+      ['PATCH', `/documents/${doc}`, { name: 'c' }, 403, 200],
+      ['GET', `/documents/${doc}/content`, undefined, 200, 200],
+      ['DELETE', `/documents/${doc2}`, undefined, 403, 204],
       ['DELETE', '', undefined, 403, 403],
     ];
     // A new trip route must be added here before this suite passes.
-    const covered = new Set(matrix.map(([m, p]) => `${m} ${p.replace(/^(\/\w+)\/.+$/, '$1/:id')}`));
+    const covered = new Set(matrix.map(([m, p]) => `${m} ${p.split('?')[0]!.replace(/[0-9a-f-]{36}/g, ':id')}`));
     const registered = t.routes
       .filter((r) => r.url.includes(':tripId') && r.method !== 'HEAD')
       .map((r) => `${r.method} ${r.url.replace('/api/trips/:tripId', '').replace(/:\w+/g, ':id')}`);
+    covered.add('GET /events'); // a stream that never ends; tested in itinerary.test.ts
     expect([...covered].sort()).toEqual([...new Set(registered)].sort());
 
     for (const [method, path, body, asViewer, asEditor] of matrix) {

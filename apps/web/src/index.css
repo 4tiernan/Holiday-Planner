@@ -11,6 +11,8 @@
   --c-brand-ink: #ffffff;
   --c-tint: #e0f0ec;
   --c-danger: #b42318;
+  --c-warn: #8a4b08;
+  --c-warn-tint: #fdf0d5;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -23,6 +25,8 @@
     --c-brand-ink: #06201d;
     --c-tint: #1d3b3a;
     --c-danger: #ff9b8f;
+    --c-warn: #f8c777;
+    --c-warn-tint: #3d3018;
   }
 }
 @theme inline {
@@ -36,10 +40,21 @@
   --color-brand-ink: var(--c-brand-ink);
   --color-tint: var(--c-tint);
   --color-danger: var(--c-danger);
+  --color-warn: var(--c-warn);
+  --color-warn-tint: var(--c-warn-tint);
 }
 @layer base {
   body { @apply bg-bg text-ink font-sans antialiased; }
   h1, h2 { @apply tracking-tight text-balance; }
   button:not(:disabled) { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+}
+@layer components {
+  .map-pin {
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+    min-width: 30px; height: 30px; padding: 0 7px; border: 2px solid #fff; border-radius: 999px;
+    background: #17292b; color: #fff; font: 700 13px/1 var(--font-sans); box-shadow: 0 1px 5px rgb(0 0 0 / 0.45);
+  }
+  .map-pin-stay { background: #b45309; border-radius: 9px; }
+  .map-pin-selected { outline: 4px solid #fbbf24; z-index: 5; }
 }

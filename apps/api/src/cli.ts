@@ -1,5 +1,5 @@
 import { eq, or } from 'drizzle-orm';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { openDb } from './db/index.ts';
@@ -35,7 +35,19 @@ async function backup() {
   mkdirSync(dir, { recursive: true });
   await sqlite.backup(join(dir, 'planner.db')); // safe while the app is running
   const files = join(config.dataDir, 'files');
-  if (existsSync(files)) cpSync(files, join(dir, 'files'), { recursive: true });
+  if (existsSync(files))
+    for (const kind of readdirSync(files)) {
+      mkdirSync(join(dir, 'files', kind), { recursive: true });
+      for (const f of readdirSync(join(files, kind)).filter((n) => !n.endsWith('.tmp'))) {
+        const [from, to] = [join(files, kind, f), join(dir, 'files', kind, f)];
+        // Stored files never change, so a hard link is a full backup copy that uses no extra space.
+        try {
+          linkSync(from, to);
+        } catch {
+          cpSync(from, to);
+        }
+      }
+    }
   for (const old of readdirSync(root).filter((d) => /^\d{4}-\d\d-\d\dT/.test(d)).sort().slice(0, -7))
     rmSync(join(root, old), { recursive: true });
   console.log(`Backup saved to ${dir} (the newest 7 are kept)`);

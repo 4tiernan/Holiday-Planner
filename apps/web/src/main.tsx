@@ -5,11 +5,14 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, NavLink, Outlet, Route, Routes } from 'react-router';
 import { ApiError, api, forgetUser } from './api.ts';
-import { Button, ErrorText, Loading } from './components/ui.tsx';
+import { Button, ErrorText, Loading, tab } from './components/ui.tsx';
 import { Account } from './features/Account.tsx';
 import { InvitePage, Login, Register } from './features/Auth.tsx';
-import { TripPage } from './features/Trip.tsx';
+import { MoreView } from './features/Trip.tsx';
 import { Trips } from './features/Trips.tsx';
+import { DocumentsView } from './trip/Documents.tsx';
+import { PlanView } from './trip/Plan.tsx';
+import { TripLayout } from './trip/TripLayout.tsx';
 import './index.css';
 
 // If the session ends anywhere, drop everything and show the login page.
@@ -33,9 +36,6 @@ const useMe = () =>
         throw e;
       }),
   });
-
-const tab = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-14 flex-1 flex-col items-center justify-center gap-0.5 text-xs font-medium sm:min-h-11 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-xl sm:px-4 sm:text-sm ${isActive ? 'text-brand sm:bg-tint' : 'text-soft'}`;
 
 function Shell({ user }: { user: User }) {
   return (
@@ -63,10 +63,17 @@ function App() {
   return (
     <Routes>
       <Route path="/invite" element={<InvitePage user={user} />} />
+      {user && (
+        <Route path="/trips/:tripId" element={<TripLayout user={user} />}>
+          <Route index element={<PlanView show="list" />} />
+          <Route path="map" element={<PlanView show="map" />} />
+          <Route path="documents" element={<DocumentsView />} />
+          <Route path="more" element={<MoreView />} />
+        </Route>
+      )}
       {user ? (
         <Route element={<Shell user={user} />}>
           <Route index element={<Trips />} />
-          <Route path="trips/:tripId" element={<TripPage />} />
           <Route path="account" element={<Account />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

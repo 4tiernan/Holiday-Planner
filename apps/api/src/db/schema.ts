@@ -1,5 +1,5 @@
-import { index, integer, primaryKey, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { Role } from '@hp/shared';
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import type { BookingStatus, Mode, Role } from '@hp/shared';
 
 const ms = (name: string) => integer(name); // unix milliseconds, UTC
 
@@ -89,6 +89,105 @@ export const participants = sqliteTable(
   },
   (t) => [uniqueIndex('participants_trip_user').on(t.tripId, t.userId)],
 );
+
+export const days = sqliteTable(
+  'days',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+    title: text('title').notNull().default(''),
+    notes: text('notes').notNull().default(''),
+    /** Local time the day gets going, "HH:MM". */
+    startTime: text('start_time').notNull().default('09:00'),
+    version: integer('version').notNull().default(1),
+  },
+  (t) => [index('days_trip').on(t.tripId, t.position)],
+);
+
+export const stops = sqliteTable(
+  'stops',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    dayId: text('day_id').notNull().references(() => days.id),
+    position: integer('position').notNull(),
+    kind: text('kind').$type<'stay' | 'visit'>().notNull(),
+    name: text('name').notNull(),
+    address: text('address').notNull().default(''),
+    lat: real('lat'),
+    lng: real('lng'),
+    tz: text('tz').notNull(),
+    nights: integer('nights').notNull().default(1),
+    durationMin: integer('duration_min').notNull().default(60),
+    /** UTC. Null = flexible, worked out from the stops before it. */
+    arriveAt: ms('arrive_at'),
+    departAt: ms('depart_at'),
+    notes: text('notes').notNull().default(''),
+    version: integer('version').notNull().default(1),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('stops_day').on(t.dayId, t.position), index('stops_trip').on(t.tripId)],
+);
+
+export const bookings = sqliteTable('bookings', {
+  stopId: text('stop_id').primaryKey().references(() => stops.id, { onDelete: 'cascade' }),
+  status: text('status').$type<BookingStatus>().notNull(),
+  reference: text('reference').notNull(),
+  url: text('url').notNull(),
+  checkIn: text('check_in').notNull(),
+  checkOut: text('check_out').notNull(),
+  notes: text('notes').notNull(),
+});
+
+/** Only what the user chose. Fetched routes live in api_cache. */
+export const legs = sqliteTable(
+  'legs',
+  {
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    fromId: text('from_id').notNull().references(() => stops.id, { onDelete: 'cascade' }),
+    toId: text('to_id').notNull().references(() => stops.id, { onDelete: 'cascade' }),
+    mode: text('mode').$type<Mode>().notNull(),
+    distanceKm: real('distance_km'),
+    durationMin: integer('duration_min'),
+  },
+  (t) => [primaryKey({ columns: [t.fromId, t.toId] }), index('legs_trip').on(t.tripId)],
+);
+
+/** Files on disk are named by id only: images/<id>.webp and images/<id>-thumb.webp */
+export const images = sqliteTable(
+  'images',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    stopId: text('stop_id').notNull().references(() => stops.id, { onDelete: 'cascade' }),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [uniqueIndex('images_stop').on(t.stopId), index('images_trip').on(t.tripId)],
+);
+
+export const documents = sqliteTable(
+  'documents',
+  {
+    id: text('id').primaryKey(),
+    tripId: text('trip_id').notNull().references(() => trips.id, { onDelete: 'cascade' }),
+    /** Deleting a stop keeps its documents on the trip. */
+    stopId: text('stop_id').references(() => stops.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+    editorsOnly: integer('editors_only', { mode: 'boolean' }).notNull(),
+    uploadedBy: text('uploaded_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: ms('created_at').notNull(),
+  },
+  (t) => [index('documents_trip').on(t.tripId)],
+);
+
+export const apiCache = sqliteTable('api_cache', {
+  key: text('key').primaryKey(),
+  value: text('value', { mode: 'json' }).notNull(),
+  expiresAt: ms('expires_at').notNull(),
+});
 
 /** Deliberately has no foreign keys: the log outlives what it describes. */
 export const auditLog = sqliteTable(

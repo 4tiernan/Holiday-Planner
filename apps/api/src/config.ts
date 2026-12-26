@@ -16,6 +16,8 @@ const envSchema = z.object({
   WEB_DIR: z.string().default('../web/dist'),
   TRUSTED_PROXY_IPS: list,
   REGISTRATION_INVITE_CODE: z.string().trim().default(''),
+  OSRM_URL: z.url().default('https://router.project-osrm.org'),
+  PHOTON_URL: z.url().default('https://photon.komoot.io'),
   LOG_LEVEL: z.string().default('info'),
 });
 
@@ -47,6 +49,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     webDir: resolve(e.WEB_DIR),
     trustedProxies: e.TRUSTED_PROXY_IPS,
     inviteCode: e.REGISTRATION_INVITE_CODE,
+    osrmUrl: e.OSRM_URL.replace(/\/$/, ''),
+    photonUrl: e.PHOTON_URL.replace(/\/$/, ''),
     logLevel: e.LOG_LEVEL,
   };
 }

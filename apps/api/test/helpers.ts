@@ -1,5 +1,8 @@
 import type { InjectOptions } from 'fastify';
-import { buildApp } from '../src/app.ts';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildApp, type AppOptions } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { openDb } from '../src/db/index.ts';
 
@@ -7,12 +10,13 @@ export const ORIGIN = 'https://planner.test';
 export const PASSWORD = 'correct horse battery';
 export const INVITE = 'family-invite-code';
 
-export async function makeApp(env: Record<string, string> = {}) {
+export async function makeApp(env: Record<string, string> = {}, overrides: Partial<AppOptions> = {}) {
   const config = loadConfig({
     NODE_ENV: 'production',
     APP_ORIGIN: ORIGIN,
     APP_SECRET: 'x'.repeat(32),
     WEB_DIR: 'does-not-exist',
+    DATA_DIR: mkdtempSync(join(tmpdir(), 'hp-test-')),
     TRUSTED_PROXY_IPS: '127.0.0.1',
     REGISTRATION_INVITE_CODE: INVITE,
     ...env,
@@ -23,6 +27,8 @@ export async function makeApp(env: Record<string, string> = {}) {
     config,
     db,
     setupCode: 'setup-code',
+    fetchJson: () => Promise.reject(new Error('no network in tests')),
+    ...overrides,
     onRoute: (r) =>
       routes.push(...[r.method].flat().map((method) => ({ method, url: r.url, public: Boolean(r.config?.public) }))),
   });
@@ -37,7 +43,9 @@ export async function makeApp(env: Record<string, string> = {}) {
         method: method as InjectOptions['method'],
         url: `/api${url}`,
         ...(payload !== undefined && { payload: payload as object }),
-        headers: { origin: ORIGIN, 'cf-connecting-ip': clientIp, ...(cookie && { cookie }), ...headers },
+        headers: {
+          ...(Buffer.isBuffer(payload) && { 'content-type': 'application/octet-stream' }),
+          origin: ORIGIN, 'cf-connecting-ip': clientIp, ...(cookie && { cookie }), ...headers },
       });
       const set = res.cookies[0];
       if (set) cookie = set.value ? `${set.name}=${set.value}` : '';
@@ -53,6 +61,6 @@ export async function makeApp(env: Record<string, string> = {}) {
     if (res.statusCode !== 201) throw new Error(res.body);
     return Object.assign(c, { id: res.json().id as string });
   }
-  return { app, db, routes, client, user };
+  return { app, db, config, routes, client, user };
 }
 export type Client = Awaited<ReturnType<Awaited<ReturnType<typeof makeApp>>['user']>>;

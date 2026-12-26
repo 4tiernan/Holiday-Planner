@@ -1,0 +1,132 @@
+import { addDays, localDate, offsetMinutes, wallToUtc } from './time.ts';
+
+export interface PlanDay { id: string; startTime: string }
+export interface PlanStop {
+  id: string;
+  dayId: string;
+  kind: 'stay' | 'visit';
+  name: string;
+  located: boolean;
+  tz: string;
+  nights: number;
+  durationMin: number;
+  /** Set = locked by the user. Locked times never move. */
+  arriveAt: number | null;
+  departAt: number | null;
+}
+export interface PlannedStop {
+  arriveAt: number;
+  departAt: number;
+  /** Present when local clocks differ from the previous stop. */
+  tzShift: { minutes: number; from: string | null } | null;
+  warnings: string[];
+}
+export interface PlannedLeg {
+  fromId: string;
+  toId: string;
+  dayId: string;
+  /** Going back to where you are staying at the end of a day out. */
+  isReturn: boolean;
+}
+export interface Plan {
+  dates: string[];
+  /** Where each night is spent, by day. */
+  stayIds: (string | null)[];
+  stops: Map<string, PlannedStop>;
+  legs: PlannedLeg[];
+}
+
+const MIN = 60_000;
+
+/**
+ * Works out every time on the trip. `days` and the stops within a day must be in order.
+ * - Waking up at a stay, you leave at the day's start time (or the stay's locked departure on the last day).
+ * - Flexible stops follow on from the previous one plus travel; locked times win, and clashes become warnings.
+ */
+export function planTrip(
+  startDate: string,
+  days: PlanDay[],
+  stops: PlanStop[],
+  travelMin: (fromId: string, toId: string) => number,
+): Plan {
+  const dates = days.map((_, i) => addDays(startDate, i));
+  const dayIndex = new Map(days.map((d, i) => [d.id, i]));
+  const stays = stops
+    .filter((s) => s.kind === 'stay')
+    .map((s) => ({ s, from: dayIndex.get(s.dayId)!, to: dayIndex.get(s.dayId)! + s.nights }));
+  const nightAt = (i: number) => stays.findLast((x) => x.from <= i && i < x.to)?.s;
+
+  const out = new Map<string, PlannedStop>();
+  const legs: PlannedLeg[] = [];
+  let prev: PlanStop | undefined;
+  let place: PlanStop | undefined; // last stop with coordinates
+  let ready = 0;
+
+  days.forEach((day, i) => {
+    const startOf = (tz: string) => wallToUtc(`${dates[i]}T${day.startTime}`, tz);
+    const woke = i > 0 ? nightAt(i - 1) : undefined;
+    if (woke) {
+      const checkout = i === dayIndex.get(woke.dayId)! + woke.nights;
+      ready = checkout && woke.departAt !== null ? woke.departAt : startOf(woke.tz);
+      if (checkout) out.get(woke.id)!.departAt = ready;
+      prev = woke;
+      if (woke.located) place = woke;
+    }
+    const today = stops.filter((s) => s.dayId === day.id);
+
+    today.forEach((s, n) => {
+      const warnings: string[] = [];
+      let earliest: number | undefined;
+      if (prev) {
+        earliest = ready;
+        if (s.located && place && place.id !== s.id) {
+          legs.push({ fromId: place.id, toId: s.id, dayId: day.id, isReturn: false });
+          earliest += travelMin(place.id, s.id) * MIN;
+        }
+      }
+      let arriveAt: number;
+      if (s.arriveAt !== null) {
+        arriveAt = s.arriveAt;
+        const onDate = localDate(arriveAt, s.tz);
+        if (onDate !== dates[i]) warnings.push(`The fixed arrival is on ${onDate}, but this day is ${dates[i]}`);
+        else if (earliest !== undefined && earliest > arriveAt + MIN)
+          warnings.push(`You would arrive about ${Math.round((earliest - arriveAt) / MIN)} min after the fixed time`);
+      } else {
+        const start = startOf(s.tz);
+        // Not having slept anywhere (say, a night flight), keep the real landing time if it is today.
+        arriveAt =
+          earliest === undefined || (n === 0 && !woke && localDate(earliest, s.tz) < dates[i]!) ? start : earliest;
+        if (localDate(arriveAt, s.tz) > dates[i]!) warnings.push('This does not fit: you would arrive after midnight');
+      }
+
+      if (s.kind === 'stay') {
+        const other = stays.find((x) => x.s.id !== s.id && x.from < i + s.nights && i < x.to);
+        if (other) warnings.push(`Overlaps with your stay at ${other.s.name}`);
+      }
+      const departAt =
+        s.kind === 'stay'
+          ? (s.departAt ?? wallToUtc(`${addDays(dates[i]!, s.nights)}T${days[i + s.nights]?.startTime ?? '09:00'}`, s.tz))
+          : (s.departAt ?? arriveAt + s.durationMin * MIN);
+      if (departAt < arriveAt) warnings.push('The departure is before the arrival');
+
+      const before = prev && out.get(prev.id);
+      const minutes = before ? offsetMinutes(arriveAt, s.tz) - offsetMinutes(before.arriveAt, prev!.tz) : 0;
+      out.set(s.id, {
+        arriveAt,
+        departAt,
+        tzShift: minutes ? { minutes, from: prev!.tz === s.tz ? null : prev!.name } : null,
+        warnings,
+      });
+      ready = s.kind === 'stay' ? arriveAt : departAt;
+      prev = s;
+      if (s.located) place = s;
+    });
+
+    const night = nightAt(i);
+    if (night?.located && today.length && place && place.id !== night.id) {
+      legs.push({ fromId: place.id, toId: night.id, dayId: day.id, isReturn: true });
+      prev = place = night;
+    }
+  });
+  return { dates, stayIds: days.map((_, i) => nightAt(i)?.id ?? null), stops: out, legs };
+}

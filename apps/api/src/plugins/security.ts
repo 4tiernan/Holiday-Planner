@@ -10,6 +10,7 @@ import { sha256 } from '../lib/crypto.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
 
 export const cookieName = (secure: boolean) => (secure ? '__Host-hp_session' : 'hp_session');
+const MAP_TILES = 'https://tiles.openfreemap.org';
 const SAFE = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** Runs on the root instance so the hooks cover every route, including ones added later. */
@@ -40,9 +41,9 @@ export async function security(app: FastifyInstance) {
         defaultSrc: ["'none'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'"],
-        imgSrc: ["'self'", 'data:', 'blob:'],
+        imgSrc: ["'self'", 'data:', 'blob:', MAP_TILES],
         fontSrc: ["'self'"],
-        connectSrc: ["'self'"],
+        connectSrc: ["'self'", MAP_TILES],
         manifestSrc: ["'self'"],
         workerSrc: ["'self'"],
         baseUri: ["'none'"],
