@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { auditLog, tripInvites, tripMembers } from '../src/db/schema.ts';
+import { auditLog, tripInvites, tripMembers, users } from '../src/db/schema.ts';
 import { INVITE, PASSWORD, makeApp, type Client } from './helpers.ts';
 
 let t: Awaited<ReturnType<typeof makeApp>>;
@@ -58,6 +58,7 @@ describe('permissions', () => {
       ['POST', '/members', { email: 'outsider@example.com', role: 'viewer' }, 403, 403],
       ['PATCH', `/members/${viewer.id}`, { role: 'owner' }, 403, 403],
       ['DELETE', `/members/${owner.id}`, undefined, 403, 403],
+      ['GET', '/contacts', undefined, 403, 403],
       ['GET', '/invites', undefined, 403, 403],
       ['POST', '/invites', { email: 'someone@example.com', role: 'editor' }, 403, 403],
       ['DELETE', `/invites/${invite.id}`, undefined, 403, 403],
@@ -169,6 +170,20 @@ describe('invite links', () => {
     t.db.update(tripInvites).set({ email: 'editor@example.com' }).run();
     await editor.request('POST', '/invites/accept', { token });
     expect((await editor.request('GET', `/trips/${trip}`)).json().role).toBe('editor');
+  });
+
+  it('suggest every account to the admin, but only known people to other owners', async () => {
+    const emails = async (c: Client, id: string) => (await c.request('GET', `/trips/${id}/contacts`)).json().map((x: { email: string }) => x.email);
+    const create = async (c: Client) => (await c.request('POST', '/trips', { name: 'T', startDate: '2099-01-05', days: 2, currency: 'AUD' })).json().id as string;
+    t.db.update(users).set({ isAdmin: false }).run();
+    t.db.update(users).set({ isAdmin: true }).where(eq(users.id, owner.id)).run();
+    expect(await emails(owner, trip)).toEqual(['outsider@example.com']); // the others are already on it
+
+    const [first, second] = [await create(editor), await create(editor)];
+    expect(await emails(editor, second)).toEqual([]); // sharing someone else's trip is not enough
+    await editor.request('POST', `/trips/${first}/members`, { email: 'viewer@example.com', role: 'viewer' });
+    expect(await emails(editor, second)).toEqual(['viewer@example.com']);
+    expect(await emails(editor, first)).toEqual([]);
   });
 
   it('only work for the email address they were made for', async () => {

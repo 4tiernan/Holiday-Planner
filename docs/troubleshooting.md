@@ -22,6 +22,7 @@ nav_order: 8
 | The app won't start | Run `docker compose logs app` on the VM. A wrong setting in `.env` is named in the message |
 | "Request blocked: unexpected origin" | `APP_ORIGIN` must match the address in your browser exactly, with `https://` and no slash at the end |
 | Cloudflare shows error 502 | The tunnel can't reach the app. Check `BIND_ADDRESS`, the firewall rule, and the tunnel's service address |
+| An old version of the app, such as one that asks for a username | Your browser saved an older copy. Close every planner tab and any installed planner app, then open it again. If that doesn't help, clear the site data for the address |
 | The page is blank | Turn off Rocket Loader for this hostname in Cloudflare |
 | "Too many requests" for everyone at once | `TRUSTED_PROXY_IPS` is empty or wrong, so all visitors look like one |
 

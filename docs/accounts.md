@@ -27,7 +27,7 @@ The link works once, for 7 days, and only for that email address.
 
 ## Share a trip
 
-In the trip, open **More** and find **Shared with**. Enter the person's email address, choose whether they can view or edit, then press one of these:
+In the trip, open **More** and find **Shared with**. Start typing the person's email address, choose whether they can view or edit, then press one of these. People who already have an account are suggested as you type: the admin sees everyone, and other owners see people from trips they own.
 
 | Button | For | They can see the trip |
 |---|---|---|

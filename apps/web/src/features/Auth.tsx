@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { Button, ErrorText, Input } from '../components/ui.tsx';
+import { UpdateWhenIdle } from '../offline/Banners.tsx';
 import { signedIn } from '../offline/user.ts';
 
 const INVITE_KEY = 'trip-invite';
@@ -17,6 +18,7 @@ export const formValues = (e: FormEvent<HTMLFormElement>) => {
 
 const Frame = ({ title, children }: { title: string; children: ReactNode }) => (
   <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 px-5 py-10">
+    <UpdateWhenIdle />
     <div>
       <img src="/icon.svg" alt="" className="mb-5 size-14" />
       <h1 className="text-3xl font-bold">{title}</h1>

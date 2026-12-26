@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, lt, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import {
@@ -10,6 +10,7 @@ import {
   participantSchema,
   roleAtLeast,
   wallToUtc,
+  type Contact,
   type Invite,
   type Member,
   type Participant,
@@ -155,6 +156,18 @@ export async function sharingRoutes(app: FastifyInstance) {
     });
     audit(req, leaving ? 'trip.left' : 'trip.member_removed', { tripId: req.trip.id, detail: { member: userId } });
     return reply.code(204).send();
+  });
+
+  // Suggestions while typing an address. The admin sees every account; other owners only
+  // people from trips they own, so nobody can use this to list who has an account.
+  app.get('/trips/:tripId/contacts', owner, async (req): Promise<Contact[]> => {
+    const onThisTrip = db.select({ id: tripMembers.userId }).from(tripMembers).where(and(eq(tripMembers.tripId, req.trip.id), stillMember()));
+    const myTrips = db.select({ id: tripMembers.tripId }).from(tripMembers).where(and(eq(tripMembers.userId, req.userId), eq(tripMembers.role, 'owner'), stillMember()));
+    const known = db.select({ id: tripMembers.userId }).from(tripMembers).where(inArray(tripMembers.tripId, myTrips));
+    const admin = db.select({ is: users.isAdmin }).from(users).where(eq(users.id, req.userId)).get()?.is;
+    return db.select({ email: users.email, displayName: users.displayName }).from(users)
+      .where(and(notInArray(users.id, onThisTrip), admin ? undefined : inArray(users.id, known)))
+      .orderBy(asc(users.displayName)).all();
   });
 
   // --- invite links --------------------------------------------------------

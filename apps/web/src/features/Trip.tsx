@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { roleAtLeast, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
+import { roleAtLeast, type Contact, type Invite, type Member, type Participant, type Role, type Trip } from '@hp/shared';
 import { Check, FileArchive, FileText, Images, Map as MapIcon, Printer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -103,6 +103,7 @@ function People({ trip }: { trip: Trip }) {
   const base = `/trips/${trip.id}`;
   const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => load<Member[]>(`${base}/members`) });
   const invites = useQuery({ queryKey: ['trips', trip.id, 'invites'], queryFn: () => api<Invite[]>('GET', `${base}/invites`), enabled: isOwner });
+  const contacts = useQuery({ queryKey: ['trips', trip.id, 'contacts'], queryFn: () => api<Contact[]>('GET', `${base}/contacts`), enabled: isOwner });
   const [made, setMade] = useState<{ link: string; email: string; expiresAt: number }>();
   const refresh = () => qc.invalidateQueries({ queryKey: ['trips', trip.id] });
 
@@ -161,7 +162,8 @@ function People({ trip }: { trip: Trip }) {
             else act.mutate({ method: 'POST', path: '/members', body }, done);
           }}>
             <div className="flex flex-wrap items-end gap-2">
-              <Input className="min-w-48 flex-1" label="Invite someone" name="email" type="email" placeholder="Their email" autoComplete="off" required />
+              <Input className="min-w-48 flex-1" label="Invite someone" name="email" type="email" placeholder="Their email" autoComplete="off" list="contacts" required />
+              <datalist id="contacts">{contacts.data?.map((c) => <option key={c.email} value={c.email}>{c.displayName}</option>)}</datalist>
               <Select label="Access" name="role"><option value="viewer">Can view</option><option value="editor">Can edit</option></Select>
             </div>
             <div className="flex flex-wrap gap-2">

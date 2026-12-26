@@ -117,6 +117,8 @@ export interface Invite {
   createdAt: number;
   expiresAt: number;
 }
+/** Someone with an account who could be added to a trip. */
+export interface Contact { email: string; displayName: string }
 export interface PlatformInvite { id: string; email: string; createdAt: number; expiresAt: number }
 export interface Participant {
   id: string;

@@ -24,14 +24,27 @@ export function Banners() {
           <button type="button" className="min-h-9 underline" onClick={() => void discard(q.id)}>Dismiss</button>
         </p>
       ))}
-      {update && (
-        <p className={`${row} bg-tint`}>
-          <RefreshCw size={16} className="shrink-0" aria-hidden /><span className="flex-1">A new version is ready.</span>
-          <button type="button" className="min-h-9 font-semibold text-brand underline" onClick={update}>Reload</button>
-        </p>
-      )}
+      {update && <NewVersion update={update} />}
     </div>
   );
+}
+
+const NewVersion = ({ update }: { update: () => void }) => (
+  <p className={`${row} bg-tint`}>
+    <RefreshCw size={16} className="shrink-0" aria-hidden /><span className="flex-1">A new version is ready.</span>
+    <button type="button" className="min-h-9 font-semibold text-brand underline" onClick={update}>Reload</button>
+  </p>
+);
+
+/** For the sign-in pages: switches to a new version by itself, unless that would lose something typed. */
+export function UpdateWhenIdle() {
+  const update = useUpdate();
+  const ready = Boolean(update);
+  useEffect(() => {
+    if (ready && ![...document.querySelectorAll('input')].some((i) => i.value)) update?.();
+    // Only when the new version turns up, not on every keystroke.
+  }, [ready]);
+  return update && <NewVersion update={update} />;
 }
 
 let waitingWorker: ServiceWorker | null = null;
