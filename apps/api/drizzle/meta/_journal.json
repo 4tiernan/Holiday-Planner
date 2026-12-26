@@ -64,6 +64,13 @@
       "when": 1798323956671,
       "tag": "0008_invites_for_one_email",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798327211253,
+      "tag": "0009_permanent_invites",
+      "breakpoints": true
     }
   ]
 }

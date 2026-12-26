@@ -79,7 +79,7 @@ export const memberUpdateSchema = z.object({
   /** Lets someone who joined with a temporary link stay on the trip. */
   permanent: z.literal(true).optional(),
 }).refine((v) => v.role || v.permanent, 'Nothing to change');
-export const inviteCreateSchema = z.object({ email, role: shareRole });
+export const inviteCreateSchema = z.object({ email, role: shareRole, permanent: z.boolean().default(false) });
 export const platformInviteCreateSchema = z.object({ email });
 export const inviteAcceptSchema = z.object({ token: text(200).min(1) });
 export const participantSchema = z.object({ name: text(60).min(1, 'Enter a name') });
@@ -113,6 +113,8 @@ export interface Invite {
   id: string;
   /** The only address the link works for. */
   email: string;
+  /** They stay on the trip until someone removes them, not just until it ends. */
+  permanent: boolean;
   role: Role;
   createdAt: number;
   expiresAt: number;

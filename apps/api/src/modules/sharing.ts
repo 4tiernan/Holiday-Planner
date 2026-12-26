@@ -118,7 +118,7 @@ export async function sharingRoutes(app: FastifyInstance) {
         .from(users)
         .where(eq(users.email, email))
         .get();
-      if (!user) throw new HttpError(404, 'no_such_user', 'No account with that email. Create a temporary link for them instead');
+      if (!user) throw new HttpError(404, 'no_such_user', 'No account with that email. Send them an invite link instead');
       if (db.select().from(tripMembers).where(memberWhere(req.trip.id, user.id)).get())
         throw new HttpError(409, 'already_member', 'That person is already on this trip');
       db.transaction((tx) => joinTrip(tx, req.trip.id, user, role));
@@ -176,6 +176,7 @@ export async function sharingRoutes(app: FastifyInstance) {
       .select({
         id: tripInvites.id,
         email: tripInvites.email,
+        permanent: tripInvites.permanent,
         role: tripInvites.role,
         createdAt: tripInvites.createdAt,
         expiresAt: tripInvites.expiresAt,
@@ -187,7 +188,7 @@ export async function sharingRoutes(app: FastifyInstance) {
   );
 
   app.post('/trips/:tripId/invites', owner, async (req, reply) => {
-    const { email, role } = inviteCreateSchema.parse(req.body);
+    const { email, role, permanent } = inviteCreateSchema.parse(req.body);
     const member = db.select({ id: users.id }).from(tripMembers).innerJoin(users, eq(users.id, tripMembers.userId))
       .where(and(eq(tripMembers.tripId, req.trip.id), eq(users.email, email), stillMember())).get();
     if (member) throw new HttpError(409, 'already_member', 'That person is already on this trip');
@@ -195,7 +196,7 @@ export async function sharingRoutes(app: FastifyInstance) {
     const id = randomUUID();
     const now = Date.now();
     const end = tripEnd(db, req.trip.id);
-    const expiresAt = end > now ? end : now + 7 * 86_400_000;
+    const expiresAt = permanent ? now + 30 * 86_400_000 : end > now ? end : now + 7 * 86_400_000;
     db.transaction((tx) => {
       // A new link for the same person replaces the old one.
       tx.delete(tripInvites).where(and(eq(tripInvites.tripId, req.trip.id), eq(tripInvites.email, email))).run();
@@ -206,13 +207,14 @@ export async function sharingRoutes(app: FastifyInstance) {
           email,
           tokenHash: sha256(token),
           role,
+          permanent,
           createdBy: req.userId,
           createdAt: now,
           expiresAt,
         })
         .run();
     });
-    audit(req, 'trip.invite_created', { tripId: req.trip.id, detail: { invite: id, role } });
+    audit(req, 'trip.invite_created', { tripId: req.trip.id, detail: { invite: id, role, permanent } });
     // The only time the token is ever available; the database keeps just its hash.
     return reply.code(201).send({ id, token, expiresAt });
   });
@@ -235,7 +237,7 @@ export async function sharingRoutes(app: FastifyInstance) {
       if (!invite) throw new HttpError(404, 'invalid_invite', 'This invite link has expired or been revoked');
       const user = tx.select().from(users).where(eq(users.id, req.userId)).get()!;
       if (invite.email !== user.email) throw wrongEmail();
-      joinTrip(tx, invite.tripId, user, invite.role, invite.expiresAt);
+      joinTrip(tx, invite.tripId, user, invite.role, invite.permanent ? null : invite.expiresAt);
       return invite.tripId;
     });
     audit(req, 'trip.invite_accepted', { tripId });

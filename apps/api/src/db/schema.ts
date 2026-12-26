@@ -93,6 +93,8 @@ export const tripInvites = sqliteTable(
     email: text('email').notNull().default(''),
     tokenHash: text('token_hash').notNull().unique(),
     role: text('role').$type<Role>().notNull(),
+    /** Joining lasts until someone removes them, not just until the trip ends. */
+    permanent: integer('permanent', { mode: 'boolean' }).notNull().default(false),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: ms('created_at').notNull(),
     expiresAt: ms('expires_at').notNull(),

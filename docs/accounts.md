@@ -29,23 +29,24 @@ The link works once, for 7 days, and only for that email address.
 
 In the trip, open **More** and find **Shared with**. Start typing the person's email address, choose whether they can view or edit, then press one of these. People who already have an account are suggested as you type: the admin sees everyone, and other owners see people from trips they own.
 
-| Button | For | They can see the trip |
+| Button | They can see the trip | What happens |
 |---|---|---|
-| **Add** | Someone who already has an account | Until you remove them |
-| **Create temporary link** | Anyone, with or without an account | Until the trip ends |
+| **Add** | Until you remove them | If they have an account, they're on the trip straight away. If not, you get a link to send them, which works for 30 days |
+| **Create temporary link** | Until the trip ends | You get a link to send them |
 
-Send a temporary link with **Email invite**, **Share** or **Copy**. If they don't have an account, the link lets them create one.
+Send the link with **Email invite**, **Share** or **Copy**. If they don't have an account, they create one from the link and join the trip in the same step. Every link only works for the email address you entered. They have to sign up or sign in with it.
 
 ### Temporary links
 
-Each link is for one person, and lasts as long as the trip.
+Use these for people who only need the trip while it's on.
 
-- **Who can use it:** a link only works for the email address you entered. They have to sign up or sign in with it.
 - **When it ends:** the link and their access last until the end of the trip's last day, or for 7 days if the trip is already over. If you make the trip longer, their access is extended too.
 - **Afterwards:** they lose the trip, including its expenses and photos, but keep their account.
 - **To let them stay:** press **Keep** next to their name before the trip ends.
-- **To cancel a link:** press **Revoke**. Making a new link for the same person also replaces the old one.
-- **Removing someone** or lowering their access cancels all of that trip's open links.
+
+### Cancel a link
+
+Press **Revoke** next to it. Making a new link for the same person also replaces the old one. Removing someone from the trip, or lowering their access, cancels all of that trip's open links.
 
 #### If someone forwards a link
 

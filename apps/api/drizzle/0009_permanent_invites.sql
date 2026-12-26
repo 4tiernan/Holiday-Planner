@@ -1,0 +1,1 @@
+ALTER TABLE `trip_invites` ADD `permanent` integer DEFAULT false NOT NULL;

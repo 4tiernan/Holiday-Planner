@@ -139,7 +139,7 @@ export async function authRoutes(app: FastifyInstance, opts: { setupCode: string
         .returning()
         .get();
       const invite = body.tripInviteToken ? findInvite(tx, body.tripInviteToken) : undefined;
-      if (invite?.email === body.email) joinTrip(tx, invite.tripId, row, invite.role, invite.expiresAt);
+      if (invite?.email === body.email) joinTrip(tx, invite.tripId, row, invite.role, invite.permanent ? null : invite.expiresAt);
       // They have an account now, so an invitation to make one is used up.
       tx.delete(platformInvites).where(eq(platformInvites.email, body.email)).run();
       return row;

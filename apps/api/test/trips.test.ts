@@ -172,6 +172,17 @@ describe('invite links', () => {
     expect((await editor.request('GET', `/trips/${trip}`)).json().role).toBe('editor');
   });
 
+  it('can add someone for good before they have an account', async () => {
+    const send = async (name: string) => (await owner.request('POST', `/trips/${trip}/invites`, { email: `${name}@example.com`, role: 'viewer', permanent: true })).json() as { token: string; expiresAt: number };
+    const made = await send('new');
+    expect(Math.abs(made.expiresAt - Date.now() - 30 * 86_400_000)).toBeLessThan(60_000);
+    const c = t.client();
+    await c.request('POST', '/auth/register', { email: 'new@example.com', displayName: 'New', password: PASSWORD, tripInviteToken: made.token });
+    await outsider.request('POST', '/invites/accept', { token: (await send('outsider')).token });
+    const members = (await owner.request('GET', `/trips/${trip}/members`)).json() as { displayName: string; expiresAt: number | null }[];
+    for (const name of ['New', 'outsider']) expect(members.find((m) => m.displayName === name)?.expiresAt, name).toBeNull();
+  });
+
   it('suggest every account to the admin, but only known people to other owners', async () => {
     const emails = async (c: Client, id: string) => (await c.request('GET', `/trips/${id}/contacts`)).json().map((x: { email: string }) => x.email);
     const create = async (c: Client) => (await c.request('POST', '/trips', { name: 'T', startDate: '2099-01-05', days: 2, currency: 'AUD' })).json().id as string;

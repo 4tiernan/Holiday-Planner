@@ -104,7 +104,7 @@ function People({ trip }: { trip: Trip }) {
   const members = useQuery({ queryKey: ['trips', trip.id, 'members'], queryFn: () => load<Member[]>(`${base}/members`) });
   const invites = useQuery({ queryKey: ['trips', trip.id, 'invites'], queryFn: () => api<Invite[]>('GET', `${base}/invites`), enabled: isOwner });
   const contacts = useQuery({ queryKey: ['trips', trip.id, 'contacts'], queryFn: () => api<Contact[]>('GET', `${base}/contacts`), enabled: isOwner });
-  const [made, setMade] = useState<{ link: string; email: string; expiresAt: number }>();
+  const [made, setMade] = useState<{ link: string; email: string; expiresAt: number; permanent: boolean }>();
   const refresh = () => qc.invalidateQueries({ queryKey: ['trips', trip.id] });
 
   const act = useMutation({
@@ -116,8 +116,8 @@ function People({ trip }: { trip: Trip }) {
     onSuccess: () => { navigate('/'); void qc.invalidateQueries({ queryKey: ['trips'], exact: true }); },
   });
   const invite = useMutation({
-    mutationFn: (v: Record<string, string>) => api<{ token: string; expiresAt: number }>('POST', `${base}/invites`, v),
-    onSuccess: ({ token, expiresAt }, v) => { setMade({ link: `${location.origin}/invite#${token}`, email: v.email!.trim(), expiresAt }); void refresh(); },
+    mutationFn: (v: Record<string, string | boolean>) => api<{ token: string; expiresAt: number }>('POST', `${base}/invites`, v),
+    onSuccess: ({ token, expiresAt }, v) => { setMade({ link: `${location.origin}/invite#${token}`, email: String(v.email).trim(), expiresAt, permanent: v.permanent === true }); void refresh(); },
   });
 
   return (
@@ -159,7 +159,11 @@ function People({ trip }: { trip: Trip }) {
             const done = { onSuccess: () => form.reset() };
             act.reset(); invite.reset(); setMade(undefined);
             if (temporary) invite.mutate(body, done);
-            else act.mutate({ method: 'POST', path: '/members', body }, done);
+            else act.mutate({ method: 'POST', path: '/members', body }, {
+              ...done,
+              // No account yet: they get a link that makes one and puts them on the trip for good.
+              onError: (err) => { if (err instanceof ApiError && err.code === 'no_such_user') { act.reset(); invite.mutate({ ...body, permanent: true }, done); } },
+            });
           }}>
             <div className="flex flex-wrap items-end gap-2">
               <Input className="min-w-48 flex-1" label="Invite someone" name="email" type="email" placeholder="Their email" autoComplete="off" list="contacts" required />
@@ -170,13 +174,13 @@ function People({ trip }: { trip: Trip }) {
               <Button type="submit" disabled={act.isPending}>Add</Button>
               <Button type="submit" id="temporary" kind="plain" disabled={invite.isPending}>Create temporary link</Button>
             </div>
-            <p className="text-sm text-soft"><strong>Add</strong> is for someone who already has an account, and lasts until you remove them. A <strong>temporary link</strong> also works for someone without one. Only that email address can use it. They can see the trip until it ends, and keep their account afterwards.</p>
+            <p className="text-sm text-soft"><strong>Add</strong> lasts until you remove them. If they don't have an account yet, you get a link to send them. With a <strong>temporary link</strong>, they can see the trip until it ends, and keep their account afterwards.</p>
           </form>
           {made && <InviteLink link={made.link} email={made.email} from={me.displayName} subject={`Join our trip: ${trip.name}`} intro={`I've shared our trip "${trip.name}" with you. Open this link to join:`}
-            note={`You can create an account there if you don't have one. The link works until ${longDate(made.expiresAt)}, and so does your access to the trip.`} />}
+            note={`You can create an account there if you don't have one. The link works until ${longDate(made.expiresAt)}${made.permanent ? '' : ', and so does your access to the trip'}.`} />}
           {invites.data?.map((i) => (
             <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-              <span className="min-w-0 break-words">Temporary link for {i.email} ({ROLE_LABEL[i.role].toLowerCase()}), expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+              <span className="min-w-0 break-words">{i.permanent ? 'Invite' : 'Temporary link'} for {i.email} ({ROLE_LABEL[i.role].toLowerCase()}), expires {new Date(i.expiresAt).toLocaleDateString()}</span>
               <Button kind="danger" onClick={() => { setMade(undefined); act.mutate({ method: 'DELETE', path: `/invites/${i.id}` }); }}>Revoke</Button>
             </div>
           ))}
