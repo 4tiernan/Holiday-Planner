@@ -1,0 +1,45 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/figtree';
+
+:root {
+  --c-bg: #f7f5f0;
+  --c-card: #ffffff;
+  --c-line: #e3ded3;
+  --c-ink: #17292b;
+  --c-soft: #5b6b6c;
+  --c-brand: #0f766e;
+  --c-brand-ink: #ffffff;
+  --c-tint: #e0f0ec;
+  --c-danger: #b42318;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --c-bg: #101a1c;
+    --c-card: #19272a;
+    --c-line: #2d3f42;
+    --c-ink: #edf3f1;
+    --c-soft: #a0b1b0;
+    --c-brand: #5fd0bf;
+    --c-brand-ink: #06201d;
+    --c-tint: #1d3b3a;
+    --c-danger: #ff9b8f;
+  }
+}
+@theme inline {
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+  --color-bg: var(--c-bg);
+  --color-card: var(--c-card);
+  --color-line: var(--c-line);
+  --color-ink: var(--c-ink);
+  --color-soft: var(--c-soft);
+  --color-brand: var(--c-brand);
+  --color-brand-ink: var(--c-brand-ink);
+  --color-tint: var(--c-tint);
+  --color-danger: var(--c-danger);
+}
+@layer base {
+  body { @apply bg-bg text-ink font-sans antialiased; }
+  h1, h2 { @apply tracking-tight text-balance; }
+  button:not(:disabled) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--c-brand); outline-offset: 2px; }
+}

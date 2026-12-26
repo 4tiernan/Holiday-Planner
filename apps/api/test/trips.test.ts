@@ -1,0 +1,141 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { auditLog, tripInvites } from '../src/db/schema.ts';
+import { PASSWORD, makeApp, type Client } from './helpers.ts';
+
+let t: Awaited<ReturnType<typeof makeApp>>;
+let owner: Client, editor: Client, viewer: Client, outsider: Client;
+let trip: string;
+
+beforeEach(async () => {
+  t = await makeApp();
+  [owner, editor, viewer, outsider] = (await Promise.all(['owner', 'editor', 'viewer', 'outsider'].map(t.user))) as [Client, Client, Client, Client];
+  trip = (await owner.request('POST', '/trips', { name: 'NZ', startDate: '2027-01-10' })).json().id;
+  for (const role of ['editor', 'viewer']) await owner.request('POST', `/trips/${trip}/members`, { identifier: role, role });
+});
+
+const newInvite = async (role = 'viewer') => (await owner.request('POST', `/trips/${trip}/invites`, { role })).json() as { id: string; token: string };
+
+describe('permissions', () => {
+  it('enforces the role matrix on every trip route', async () => {
+    const invite = await newInvite();
+    const participant = (await owner.request('POST', `/trips/${trip}/participants`, { name: 'Gran' })).json().id;
+    // [method, path, body, status for viewer, status for editor]
+    const matrix: [string, string, unknown, number, number][] = [
+      ['GET', '', undefined, 200, 200],
+      ['PATCH', '', { version: 1, notes: 'hi' }, 403, 200],
+      ['GET', '/members', undefined, 200, 200],
+      ['POST', '/members', { identifier: 'outsider', role: 'viewer' }, 403, 403],
+      ['PATCH', `/members/${viewer.id}`, { role: 'owner' }, 403, 403],
+      ['DELETE', `/members/${owner.id}`, undefined, 403, 403],
+      ['GET', '/invites', undefined, 403, 403],
+      ['POST', '/invites', { role: 'editor' }, 403, 403],
+      ['DELETE', `/invites/${invite.id}`, undefined, 403, 403],
+      ['GET', '/participants', undefined, 200, 200],
+      ['POST', '/participants', { name: 'Kid' }, 403, 201],
+      ['PATCH', `/participants/${participant}`, { name: 'Nan' }, 403, 200],
+      ['DELETE', `/participants/${participant}`, undefined, 403, 204],
+      ['DELETE', '', undefined, 403, 403],
+    ];
+    // A new trip route must be added here before this suite passes.
+    const covered = new Set(matrix.map(([m, p]) => `${m} ${p.replace(/^(\/\w+)\/.+$/, '$1/:id')}`));
+    const registered = t.routes
+      .filter((r) => r.url.includes(':tripId') && r.method !== 'HEAD')
+      .map((r) => `${r.method} ${r.url.replace('/api/trips/:tripId', '').replace(/:\w+/g, ':id')}`);
+    expect([...covered].sort()).toEqual([...new Set(registered)].sort());
+
+    for (const [method, path, body, asViewer, asEditor] of matrix) {
+      const url = `/trips/${trip}${path}`;
+      expect((await outsider.request(method, url, body)).statusCode, `outsider ${method} ${path}`).toBe(404);
+      expect((await viewer.request(method, url, body)).statusCode, `viewer ${method} ${path}`).toBe(asViewer);
+      expect((await editor.request(method, url, body)).statusCode, `editor ${method} ${path}`).toBe(asEditor);
+    }
+  });
+
+  it('cannot reach child objects through a different trip', async () => {
+    const own = (await outsider.request('POST', '/trips', { name: 'Mine', startDate: '2027-01-01' })).json().id;
+    const invite = await newInvite();
+    const [p] = (await owner.request('GET', `/trips/${trip}/participants`)).json();
+    for (const [method, path, body] of [
+      ['DELETE', `/invites/${invite.id}`],
+      ['PATCH', `/participants/${p.id}`, { name: 'hacked' }],
+      ['DELETE', `/participants/${p.id}`],
+      ['PATCH', `/members/${viewer.id}`, { role: 'owner' }],
+      ['DELETE', `/members/${viewer.id}`],
+    ] as [string, string, unknown?][])
+      expect((await outsider.request(method, `/trips/${own}${path}`, body)).statusCode, `${method} ${path}`).toBe(404);
+    expect((await owner.request('GET', `/trips/${trip}/participants`)).json()[0].name).toBe('owner');
+    expect((await outsider.request('GET', '/trips')).json().map((x: { id: string }) => x.id)).toEqual([own]);
+  });
+
+  it('does not expose emails to other members', async () => {
+    expect((await viewer.request('GET', `/trips/${trip}/members`)).body).not.toContain('@example.com');
+  });
+});
+
+describe('invite links', () => {
+  it('join with the right role, never downgrade, and are stored hashed', async () => {
+    const { token } = await newInvite('viewer');
+    expect(JSON.stringify(t.db.select().from(tripInvites).all())).not.toContain(token);
+    expect((await outsider.request('POST', '/invites/accept', { token })).json().tripId).toBe(trip);
+    expect((await outsider.request('GET', `/trips/${trip}`)).json().role).toBe('viewer');
+    await editor.request('POST', '/invites/accept', { token });
+    expect((await editor.request('GET', `/trips/${trip}`)).json().role).toBe('editor');
+  });
+
+  it('stop working when revoked, expired, or when someone is removed', async () => {
+    const accept = async (token: string) => (await outsider.request('POST', '/invites/accept', { token })).statusCode;
+    const a = await newInvite();
+    await owner.request('DELETE', `/trips/${trip}/invites/${a.id}`);
+    expect(await accept(a.token)).toBe(404);
+    const b = await newInvite();
+    t.db.update(tripInvites).set({ expiresAt: Date.now() - 1 }).run();
+    expect(await accept(b.token)).toBe(404);
+    const c = await newInvite();
+    await owner.request('DELETE', `/trips/${trip}/members/${viewer.id}`);
+    expect((await viewer.request('GET', `/trips/${trip}`)).statusCode).toBe(404);
+    expect(await accept(c.token)).toBe(404);
+  });
+
+  it('let a new person register without the general invite code', async () => {
+    const { token } = await newInvite('editor');
+    const c = t.client();
+    const res = await c.request('POST', '/auth/register', {
+      email: 'new@example.com', username: 'newbie', displayName: 'New', password: PASSWORD, tripInviteToken: token,
+    });
+    expect(res.statusCode).toBe(201);
+    expect((await c.request('GET', `/trips/${trip}`)).json().role).toBe('editor');
+  });
+});
+
+describe('trips', () => {
+  it('rejects stale edits instead of overwriting', async () => {
+    expect((await owner.request('PATCH', `/trips/${trip}`, { version: 1, name: 'First' })).json().version).toBe(2);
+    const stale = await editor.request('PATCH', `/trips/${trip}`, { version: 1, name: 'Second' });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json().current.name).toBe('First');
+  });
+
+  it('always keeps an owner', async () => {
+    const me = `/trips/${trip}/members/${owner.id}`;
+    expect((await owner.request('DELETE', me)).statusCode).toBe(409);
+    expect((await owner.request('PATCH', me, { role: 'viewer' })).statusCode).toBe(409);
+    await owner.request('PATCH', `/trips/${trip}/members/${editor.id}`, { role: 'owner' });
+    expect((await owner.request('DELETE', me)).statusCode).toBe(204);
+  });
+
+  it('validates input and ignores unknown fields', async () => {
+    expect((await owner.request('POST', '/trips', { name: '', startDate: '2027-01-10' })).statusCode).toBe(400);
+    expect((await owner.request('POST', '/trips', { name: 'x', startDate: '2027-02-30' })).statusCode).toBe(400);
+    const made = (await owner.request('POST', '/trips', { name: 'x', startDate: '2027-02-01', id: 'mine', version: 99 })).json();
+    expect(made.id).not.toBe('mine');
+    expect(made.version).toBe(1);
+  });
+
+  it('deletes everything with the trip but keeps the audit log', async () => {
+    await newInvite();
+    expect((await owner.request('DELETE', `/trips/${trip}`)).statusCode).toBe(204);
+    expect((await owner.request('GET', `/trips/${trip}`)).statusCode).toBe(404);
+    expect(t.db.select().from(tripInvites).all()).toHaveLength(0);
+    expect(t.db.select().from(auditLog).all().map((r) => r.action)).toContain('trip.deleted');
+  });
+});

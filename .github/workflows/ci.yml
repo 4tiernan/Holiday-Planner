@@ -1,0 +1,67 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm audit --audit-level=high
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=latest
+            type=sha
+      - uses: docker/build-push-action@v6
+        with:
+          load: true
+          tags: planner:test
+          cache-to: type=gha,mode=max
+          cache-from: type=gha
+      - name: Start the container exactly as the server runs it
+        run: |
+          docker tag planner:test ghcr.io/4tiernan/holiday-planner:latest
+          export APP_ORIGIN=https://planner.example.com APP_SECRET=$(openssl rand -hex 32)
+          docker compose up -d --wait --wait-timeout 60 --pull never || { docker compose logs; exit 1; }
+          curl -fsS http://127.0.0.1:3000/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/api/trips)" = 401
+          curl -fsS http://127.0.0.1:3000/ | grep -q 'id="root"'
+          docker compose exec -T app node dist/cli.js backup
+          docker compose down -v
+      - if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: docker/build-push-action@v6
+        with:
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha

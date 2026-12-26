@@ -1,0 +1,31 @@
+{
+  "name": "holiday-planner",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web \"npm run dev -w @hp/api\" \"npm run dev -w @hp/web\"",
+    "build": "concurrently -g \"npm run build -w @hp/api\" \"npm run build -w @hp/web\"",
+    "start": "npm start -w @hp/api",
+    "test": "npm test -w @hp/api",
+    "typecheck": "concurrently -g \"npm run typecheck -w @hp/api\" \"npm run typecheck -w @hp/web\"",
+    "db:generate": "npm run db:generate -w @hp/api"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "concurrently": "^10.1.0",
+    "typescript": "^7.1.2"
+  },
+  "overrides": {
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.28.2"
+    }
+  }
+}
