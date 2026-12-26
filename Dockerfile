@@ -6,15 +6,18 @@ COPY apps/web/package.json apps/web/
 COPY packages/shared/package.json packages/shared/
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN npm run build && npm prune --omit=dev --workspace @hp/api --include-workspace-root
+RUN npm run build && npm prune --omit=dev --workspace @hp/api --include-workspace-root \
+  && mkdir -p apps/api/node_modules
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3000 DATA_DIR=/data WEB_DIR=/app/web
-WORKDIR /app
-COPY --from=build /app/node_modules ./node_modules
+# Same layout as the repo: npm may install a package at the top level or under apps/api.
+WORKDIR /app/apps/api
+COPY --from=build /app/node_modules /app/node_modules
+COPY --from=build /app/apps/api/node_modules ./node_modules
 COPY --from=build /app/apps/api/package.json ./package.json
 COPY --from=build /app/apps/api/dist ./dist
-COPY --from=build /app/apps/web/dist ./web
+COPY --from=build /app/apps/web/dist /app/web
 RUN mkdir /data && chown node:node /data
 USER node
 VOLUME /data
