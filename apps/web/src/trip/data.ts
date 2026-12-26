@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { localDate, type Itinerary, type Money, type PackingItem, type Participant, type Photo, type Trip, type TripDocument, type User, type Weather } from '@hp/shared';
+import { START_ID, localDate, type Itinerary, type Money, type PackingItem, type Participant, type Photo, type Trip, type TripDocument, type User, type Weather } from '@hp/shared';
 import { useEffect, useSyncExternalStore } from 'react';
 import { useOutletContext } from 'react-router';
 import { api } from '../api.ts';
@@ -20,6 +20,9 @@ export const useMoney = tripQuery<Money>('expenses');
 export const useParticipants = tripQuery<Participant[]>('participants');
 export const usePacking = tripQuery<PackingItem[]>('packing');
 export const usePhotos = tripQuery<Photo[]>('photos');
+
+/** The place at either end of a leg. */
+export const legEnd = (it: Itinerary, id: string) => (id === START_ID ? it.start : it.stops.find((s) => s.id === id)) ?? undefined;
 
 /** Refetches only when a stop's place or date changes. */
 export function useWeather(tripId: string, itinerary: Itinerary | undefined) {

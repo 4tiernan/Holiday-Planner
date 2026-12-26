@@ -66,6 +66,7 @@ describe('permissions', () => {
       ['DELETE', `/participants/${participant}`, undefined, 403, 204],
       ['GET', '/itinerary', undefined, 200, 200],
       ['GET', '/weather', undefined, 200, 200],
+      ['PUT', '/start', { start: null, returnToStart: false, version: 2 }, 403, 200],
       ['POST', '/days', { position: 1 }, 403, 201],
       ['PATCH', `/days/${day}`, { title: 'Go', version: 1 }, 403, 200],
       ['DELETE', `/days/${blank}`, undefined, 403, 200],

@@ -2,7 +2,7 @@ import tzLookup from '@photostructure/tz-lookup';
 import { and, asc, count, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
-  defaultMode, estimateLeg, planTrip, roleAtLeast,
+  START_ID, defaultMode, estimateLeg, planTrip, roleAtLeast,
   type Booking, type Itinerary, type Leg, type Mode, type Point, type Role,
 } from '@hp/shared';
 import type { Db } from '../db/index.ts';
@@ -42,6 +42,10 @@ export function ensureDays(db: Tx, tripId: string) {
     db.insert(days).values({ id: randomUUID(), tripId, position }).run();
 }
 
+/** The parts of a stop, or of the trip's start, that travel depends on. */
+type End = Pick<typeof stops.$inferSelect, 'lat' | 'lng' | 'arriveAt' | 'departAt'>;
+type SavedLeg = Pick<typeof legs.$inferSelect, 'mode' | 'distanceKm' | 'durationMin'>;
+
 export class ItineraryService {
   constructor(
     private readonly db: Db,
@@ -55,10 +59,13 @@ export class ItineraryService {
     const trip = db.select().from(trips).where(eq(trips.id, tripId)).get()!;
     const dayRows = orderedDays(db, tripId);
     const stopRows = orderedStops(db, tripId);
-    const byId = new Map(stopRows.map((s) => [s.id, s]));
-    const saved = new Map(
+    const { start } = trip;
+    const byId = new Map<string, End>(stopRows.map((s) => [s.id, s]));
+    if (start) byId.set(START_ID, { lat: start.lat, lng: start.lng, arriveAt: null, departAt: null });
+    const saved = new Map<string, SavedLeg>(
       db.select().from(legs).where(eq(legs.tripId, tripId)).all().map((l) => [`${l.fromId}>${l.toId}`, l]),
     );
+    for (const l of trip.startLegs) saved.set(`${l.fromId}>${l.toId}`, l);
     const booked = new Map(
       db.select({ b: bookings }).from(bookings).innerJoin(stops, eq(stops.id, bookings.stopId))
         .where(eq(stops.tripId, tripId)).all().map(({ b: { stopId, ...b } }) => [stopId, b]),
@@ -82,11 +89,13 @@ export class ItineraryService {
       dayRows,
       stopRows.map((s) => ({ ...s, located: s.lat !== null })),
       (a, b) => leg(a, b).durationMin,
+      start && { ...start, returns: trip.returnToStart },
     );
     const planned: Leg[] = plan.legs.map((l) => ({ ...l, ...leg(l.fromId, l.toId) }));
     this.fetchMissing(tripId, planned, byId);
 
     return {
+      start: start && { ...start, returns: trip.returnToStart, leaveAt: plan.leaveAt, backAt: plan.backAt },
       days: dayRows.map((d, i) => ({
         id: d.id, title: d.title, notes: d.notes, startTime: d.startTime, version: d.version,
         date: plan.dates[i]!, stayId: plan.stayIds[i]!,
@@ -105,9 +114,9 @@ export class ItineraryService {
   }
 
   private travel(
-    from: typeof stops.$inferSelect,
-    to: typeof stops.$inferSelect,
-    saved: typeof legs.$inferSelect | undefined,
+    from: End,
+    to: End,
+    saved: SavedLeg | undefined,
   ) {
     const [a, b] = [from as Point, to as Point];
     const mode: Mode = saved?.mode ?? defaultMode(a, b);
@@ -137,7 +146,7 @@ export class ItineraryService {
   }
 
   /** Routes arrive in the background, then open pages are told to refresh. */
-  private fetchMissing(tripId: string, planned: Leg[], byId: Map<string, typeof stops.$inferSelect>) {
+  private fetchMissing(tripId: string, planned: Leg[], byId: Map<string, End>) {
     for (const l of planned) {
       const [a, b] = [byId.get(l.fromId) as Point, byId.get(l.toId) as Point];
       if (l.mode !== 'drive' || this.routing.cached(a, b) || !this.routing.shouldFetch(a, b)) continue;

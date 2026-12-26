@@ -38,6 +38,27 @@ describe('itinerary', () => {
     expect(localTime(i.stops[1]!.arriveAt, i.stops[1]!.tz)).toBe('13:00');
   });
 
+  it('adds travel from the start and back, with its own figures', async () => {
+    const { add, u, base, load } = await setup(1);
+    const id = await add(0, 'Tekapo', TEK);
+    const put = (version: number, start: object | null = { name: 'Home', address: '', ...CHC }) => u.request('PUT', `${base}/start`, { start, returnToStart: true, version });
+    const i = (await put(1)).json() as Itinerary;
+    expect(i.start).toMatchObject({ name: 'Home', tz: 'Pacific/Auckland', returns: true });
+    expect(i.legs.map((l) => `${l.fromId}>${l.toId}`)).toEqual([`start>${id}`, `${id}>start`]);
+    await vi.waitFor(async () => expect((await load()).legs.map((l) => l.source)).toEqual(['route', 'route']), 5000); // fetched one a second
+    expect((await put(1)).statusCode).toBe(409);
+
+    const leg = (from: string, to: string, mode: string) => u.request('PUT', `${base}/legs/${from}/${to}`, { mode, distanceKm: null, durationMin: 50 });
+    await leg('start', id, 'train');
+    await leg(id, 'start', 'fly');
+    expect((await leg(id, 'start', 'ferry')).json().legs.map((l: { mode: string }) => l.mode)).toEqual(['train', 'ferry']);
+    expect((await leg('start', 'start', 'walk')).statusCode).toBe(404);
+    // Figures for the old place are dropped when the start moves.
+    expect(((await put(2, { name: 'Sydney', address: '', ...SYDNEY })).json() as Itinerary).legs[0]).toMatchObject({ mode: 'fly', manualDurationMin: null });
+    expect((await put(3, null)).json()).toMatchObject({ start: null, legs: [] });
+    expect((await leg('start', id, 'walk')).statusCode).toBe(404);
+  });
+
   it('uses ticket times for flights, and manual values over everything', async () => {
     const { add, load, u, base } = await setup();
     const a = await add(0, 'SYD', { ...SYDNEY, departLocal: '2027-01-10T09:00' });

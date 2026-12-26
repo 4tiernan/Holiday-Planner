@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
-import { addDays, formatDuration, localDate, tzLabel, type Itinerary, type Trip } from '@hp/shared';
+import { START_ID, addDays, formatDuration, localDate, tzLabel, type Itinerary, type Trip } from '@hp/shared';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Suspense, lazy, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Button, ErrorText, Loading } from '../components/ui.tsx';
 import { formatDate, formatKm, formatShift, formatTime } from '../format.ts';
 import { load } from '../offline/net.ts';
-import { useItinerary } from './data.ts';
+import { legEnd, useItinerary } from './data.ts';
 import { MODE_INFO } from './modes.tsx';
 
 const PrintMap = lazy(() => import('./PrintMap.tsx'));
@@ -47,8 +47,10 @@ function MapSheet({ it, onReady }: { it: Itinerary; onReady: () => void }) {
 }
 
 function ItinerarySheet({ it, trip }: { it: Itinerary; trip: Trip }) {
+  const { start } = it;
   return (
     <>
+      {start && <p className="text-sm">Starts from <b>{start.name}</b>{start.address && `, ${start.address}`}{start.leaveAt !== null && `. Leave ${formatTime(start.leaveAt, start.tz)}`}</p>}
       {it.days.map((d, i) => {
         const stops = it.stops.filter((s) => s.dayId === d.id);
         const legs = it.legs.filter((l) => l.dayId === d.id);
@@ -81,9 +83,9 @@ function ItinerarySheet({ it, trip }: { it: Itinerary; trip: Trip }) {
                 </article>
               );
             })}
-            {back && <p className="py-1 text-xs">Back to {it.stops.find((s) => s.id === back.toId)?.name}: {travel(back)}</p>}
+            {back && <p className="py-1 text-xs">Back to {legEnd(it, back.toId)?.name}: {travel(back)}{back.toId === START_ID && start?.backAt != null && `, arriving ${formatDate(localDate(start.backAt, start.tz), false)} ${formatTime(start.backAt, start.tz)}`}</p>}
             {stay && stay.dayId !== d.id && <p className="py-1 text-sm">Staying at <b>{stay.name}</b></p>}
-            {!stops.length && !stay && !leaving.length && <p className="py-2 text-sm">Nothing planned</p>}
+            {!stops.length && !stay && !leaving.length && !back && <p className="py-2 text-sm">Nothing planned</p>}
           </section>
         );
       })}

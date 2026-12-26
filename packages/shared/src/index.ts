@@ -63,6 +63,18 @@ export const tripUpdateSchema = z.object({
   version: z.number().int().positive(),
 });
 
+/** Where the trip sets off from, such as home. The timezone is worked out from the location. */
+export const tripStartSchema = z.object({
+  start: z.object({
+    name: text(160).min(1, 'Give the start a name'),
+    address: text(300),
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  }).nullable(),
+  returnToStart: z.boolean(),
+  version: z.number().int().positive(),
+});
+
 const shareRole = z.enum(['viewer', 'editor']);
 export const memberAddSchema = z.object({ identifier: text(254).toLowerCase().min(1), role: shareRole });
 export const memberUpdateSchema = z.object({ role: z.enum(ROLES) });
@@ -236,7 +248,10 @@ export interface Leg extends PlannedLeg {
   /** Encoded polyline for driving routes. */
   polyline: string | null;
 }
-export interface Itinerary { days: Day[]; stops: Stop[]; legs: Leg[] }
+export interface TripStart extends Point { name: string; address: string; tz: string }
+export interface ItineraryStart extends TripStart { returns: boolean; leaveAt: number | null; backAt: number | null }
+/** Legs use START_ID as the from or to id for the start. */
+export interface Itinerary { start: ItineraryStart | null; days: Day[]; stops: Stop[]; legs: Leg[] }
 
 export type WeatherKind = 'clear' | 'cloud' | 'fog' | 'rain' | 'snow' | 'storm';
 export interface Weather { source: 'forecast' | 'average'; kind: WeatherKind; min: number; max: number; rainChance: number | null }

@@ -66,7 +66,7 @@ export async function exportRoutes(app: FastifyInstance) {
       }
     }
 
-    const { version: _v, createdAt: _c, updatedAt: _u, ...tripInfo } = trip;
+    const { version: _v, createdAt: _c, updatedAt: _u, start: _s, startLegs: _l, returnToStart: _r, ...tripInfo } = trip;
     const json = {
       exportedAt: new Date().toISOString(), trip: tripInfo, people: people.map(({ id, name }) => ({ id, name })), ...plan, ...money,
       packing: packing.map(({ id, name, assigneeId, done }) => ({ id, name, assigneeId, done })),
@@ -106,12 +106,14 @@ function summaryHtml(
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'"><title>${esc(trip.name)}</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#17292b}h2{margin-top:2.5rem;border-bottom:2px solid #0f766e}.s{color:#5b6b6c}.n{white-space:pre-wrap}.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(14rem,1fr));gap:.75rem}figure{margin:0}img{width:100%;height:12rem;object-fit:cover;border-radius:.5rem}td,th{text-align:left;padding:.25rem 1rem .25rem 0}</style>
 <h1>${esc(trip.name)}</h1><p class="s">From ${day(trip.startDate)}, ${plan.days.length} days</p>${para(trip.notes)}
+${plan.start ? `<p>Starts from ${esc(plan.start.name)}${plan.start.address ? `, ${esc(plan.start.address)}` : ''}${plan.start.leaveAt === null ? '' : `, leaving ${localTime(plan.start.leaveAt, plan.start.tz)}`}</p>` : ''}
 ${docs('') ? `<p>Trip documents: ${docs('')}</p>` : ''}
 ${plan.days.map((d, i) => `<h2>Day ${i + 1}${d.title ? `: ${esc(d.title)}` : ''}</h2><p class="s">${day(d.date)}</p>${para(d.notes)}
 ${plan.stops.filter((s) => s.dayId === d.id).map((s) => {
     const leg = plan.legs.find((l) => l.toId === s.id && l.dayId === d.id && !l.isReturn);
     return `<section><h3>${s.number}. ${esc(s.name)}</h3><p class="s">${leg ? `${Math.round(leg.distanceKm)} km, ${formatDuration(leg.durationMin)} from the last stop. ` : ''}Arrive ${localTime(s.arriveAt, s.tz)} ${esc(tzLabel(s.arriveAt, s.tz))}${s.kind === 'stay' ? `, ${s.nights} night${s.nights > 1 ? 's' : ''}` : ''}${s.address ? `<br>${esc(s.address)}` : ''}${s.booking.reference ? `<br>Booking ${esc(s.booking.reference)}` : ''}</p>${para(s.notes)}${docs(s.id) ? `<p>Documents: ${docs(s.id)}</p>` : ''}${gallery(s.id)}</section>`;
   }).join('')}`).join('')}
+${plan.start?.backAt != null ? `<p>Back at ${esc(plan.start.name)} ${localTime(plan.start.backAt, plan.start.tz)}, ${day(localDate(plan.start.backAt, plan.start.tz))}</p>` : ''}
 ${gallery(null) ? `<h2>More photos</h2>${gallery(null)}` : ''}
 ${money.expenses.length ? `<h2>Costs</h2><p>Total ${cash(t.total)}${t.estimated ? `, including ${cash(t.estimated)} of estimates` : ''}</p><table><tr><th>Person<th>Paid<th>Share</tr>${people.map((p) => `<tr><td>${esc(p.name)}<td>${cash(t.people[p.id]!.paid)}<td>${cash(t.people[p.id]!.share)}</tr>`).join('')}</table>${t.transfers.map((x) => `<p>${name(x.fromId)} owes ${name(x.toId)} ${cash(x.amount)}</p>`).join('')}` : ''}</html>`;
 }

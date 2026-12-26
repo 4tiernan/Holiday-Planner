@@ -25,7 +25,7 @@ export interface PlannedLeg {
   fromId: string;
   toId: string;
   dayId: string;
-  /** Going back to where you are staying at the end of a day out. */
+  /** Going back to where you are staying at the end of a day out, or to the start at the end of the trip. */
   isReturn: boolean;
 }
 export interface Plan {
@@ -34,13 +34,20 @@ export interface Plan {
   stayIds: (string | null)[];
   stops: Map<string, PlannedStop>;
   legs: PlannedLeg[];
+  /** When you set off from the trip's start, and get back to it. */
+  leaveAt: number | null;
+  backAt: number | null;
 }
+/** Stands in for a stop id in legs from or to the trip's start. */
+export const START_ID = 'start';
+export interface PlanStart { name: string; tz: string; returns: boolean }
 
 const MIN = 60_000;
 
 /**
  * Works out every time on the trip. `days` and the stops within a day must be in order.
  * - Waking up at a stay, you leave at the day's start time (or the stay's locked departure on the last day).
+ * - From the trip's start, you leave at the day's start time, or whenever gets you to a fixed first stop on time.
  * - Flexible stops follow on from the previous one plus travel; locked times win, and clashes become warnings.
  */
 export function planTrip(
@@ -48,6 +55,7 @@ export function planTrip(
   days: PlanDay[],
   stops: PlanStop[],
   travelMin: (fromId: string, toId: string) => number,
+  start?: PlanStart | null,
 ): Plan {
   const dates = days.map((_, i) => addDays(startDate, i));
   const dayIndex = new Map(days.map((d, i) => [d.id, i]));
@@ -61,6 +69,8 @@ export function planTrip(
   let prev: PlanStop | undefined;
   let place: PlanStop | undefined; // last stop with coordinates
   let ready = 0;
+  let leaveAt: number | null = null;
+  let backAt: number | null = null;
 
   days.forEach((day, i) => {
     const startOf = (tz: string) => wallToUtc(`${dates[i]}T${day.startTime}`, tz);
@@ -73,6 +83,19 @@ export function planTrip(
       if (woke.located) place = woke;
     }
     const today = stops.filter((s) => s.dayId === day.id);
+    const first = today[0];
+    if (start && !prev && first) {
+      const travel = first.located ? travelMin(START_ID, first.id) * MIN : 0;
+      leaveAt = startOf(start.tz);
+      if (first.arriveAt !== null) leaveAt = first.arriveAt - travel;
+      else if (first.kind === 'visit' && first.departAt !== null)
+        leaveAt = Math.min(leaveAt, first.departAt - first.durationMin * MIN - travel);
+      prev = place = {
+        id: START_ID, dayId: day.id, kind: 'visit', name: start.name, located: true, tz: start.tz, nights: 1, durationMin: 0, arriveAt: null, departAt: null,
+      };
+      out.set(START_ID, { arriveAt: leaveAt, departAt: leaveAt, tzShift: null, warnings: [] });
+      ready = leaveAt;
+    }
 
     today.forEach((s, n) => {
       const warnings: string[] = [];
@@ -127,6 +150,12 @@ export function planTrip(
       legs.push({ fromId: place.id, toId: night.id, dayId: day.id, isReturn: true });
       prev = place = night;
     }
+    if (start?.returns && i === days.length - 1 && !night && place && place.id !== START_ID) {
+      if (!today.length && !woke) ready = Math.max(ready, startOf(place.tz));
+      legs.push({ fromId: place.id, toId: START_ID, dayId: day.id, isReturn: true });
+      backAt = ready + travelMin(place.id, START_ID) * MIN;
+    }
   });
-  return { dates, stayIds: days.map((_, i) => nightAt(i)?.id ?? null), stops: out, legs };
+  out.delete(START_ID);
+  return { dates, stayIds: days.map((_, i) => nightAt(i)?.id ?? null), stops: out, legs, leaveAt, backAt };
 }

@@ -1,5 +1,5 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
-import type { BookingStatus, Category, Mode, Role } from '@hp/shared';
+import type { BookingStatus, Category, Mode, Role, TripStart } from '@hp/shared';
 
 const ms = (name: string) => integer(name); // unix milliseconds, UTC
 
@@ -41,6 +41,8 @@ export const recoveryCodes = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.codeHash] })],
 );
 
+export interface StartLeg { fromId: string; toId: string; mode: Mode; distanceKm: number | null; durationMin: number | null }
+
 export const trips = sqliteTable('trips', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
@@ -48,6 +50,10 @@ export const trips = sqliteTable('trips', {
   currency: text('currency').notNull(),
   notes: text('notes').notNull(),
   emergencyInfo: text('emergency_info').notNull().default(''),
+  start: text('start', { mode: 'json' }).$type<TripStart>(),
+  returnToStart: integer('return_to_start', { mode: 'boolean' }).notNull().default(false),
+  /** Like `legs`, for travel from and back to the start. One each way; ignored once the stop at the other end changes. */
+  startLegs: text('start_legs', { mode: 'json' }).$type<StartLeg[]>().notNull().default([]),
   version: integer('version').notNull().default(1),
   createdAt: ms('created_at').notNull(),
   updatedAt: ms('updated_at').notNull(),

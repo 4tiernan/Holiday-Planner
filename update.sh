@@ -17,7 +17,7 @@ main() {
     echo "Updated and healthy."
   else
     docker compose logs --tail 40 app
-    echo "The new version did not start. See 'Rolling back' in README.md." >&2
+    echo "The new version did not start. See 'Rolling back' in docs/INSTALL.md." >&2
     exit 1
   fi
 }

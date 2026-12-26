@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Sheet } from '../components/Sheet.tsx';
 import { Button, ErrorText, Input, TextArea } from '../components/ui.tsx';
 import { formatDate, formatKm } from '../format.ts';
-import { useChange, useTrip } from './data.ts';
+import { legEnd, useChange, useTrip } from './data.ts';
 import { MODE_INFO } from './modes.tsx';
 
 export function DaySheet({ itinerary, day, onClose }: { itinerary: Itinerary; day: Day; onClose: () => void }) {
@@ -39,7 +39,7 @@ const numberOrNull = (s: string) => (s.trim() === '' ? null : Number(s));
 
 export function LegSheet({ itinerary, leg, onClose }: { itinerary: Itinerary; leg: Leg; onClose: () => void }) {
   const { trip } = useTrip();
-  const [from, to] = [leg.fromId, leg.toId].map((id) => itinerary.stops.find((s) => s.id === id));
+  const [from, to] = [leg.fromId, leg.toId].map((id) => legEnd(itinerary, id));
   const [mode, setMode] = useState<Mode>(leg.mode);
   const [km, setKm] = useState(leg.manualDistanceKm?.toString() ?? '');
   const [hours, setHours] = useState(leg.manualDurationMin === null ? '' : String(Math.floor(leg.manualDurationMin / 60)));

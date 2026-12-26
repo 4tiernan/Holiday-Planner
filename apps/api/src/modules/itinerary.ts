@@ -4,10 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import {
-  bookingSchema, bookingStatusSchema, dayInsertSchema, dayUpdateSchema, legUpdateSchema, localDate, stopCreateSchema, stopMoveSchema,
-  stopUpdateSchema, toLocalInput, wallToUtc, type Place, type Weather,
+  START_ID, bookingSchema, bookingStatusSchema, dayInsertSchema, dayUpdateSchema, legUpdateSchema, localDate, stopCreateSchema, stopMoveSchema,
+  stopUpdateSchema, toLocalInput, tripStartSchema, wallToUtc, type Place, type Weather,
 } from '@hp/shared';
-import { bookings, days, images, legs, sessions, stops, tripMembers } from '../db/schema.ts';
+import { bookings, days, images, legs, sessions, stops, tripMembers, trips } from '../db/schema.ts';
 import { audit } from '../lib/audit.ts';
 import { HttpError, notFound } from '../lib/errors.ts';
 import { MAX_DAYS, defaultBooking, ensureDays, orderedDays, orderedStops, timezoneAt, type Tx } from '../services/itinerary.ts';
@@ -42,6 +42,24 @@ export async function itineraryRoutes(app: FastifyInstance) {
   }
 
   app.get('/trips/:tripId/itinerary', viewer, async (req) => current(req));
+
+  /** Where the trip sets off from, and whether it ends there too. */
+  app.put('/trips/:tripId/start', editor, async (req) => {
+    const { start, returnToStart, version } = tripStartSchema.parse(req.body);
+    db.transaction((tx) => {
+      const trip = tx.select().from(trips).where(eq(trips.id, req.trip.id)).get()!;
+      if (trip.version !== version) throw conflict();
+      const moved = start?.lat !== trip.start?.lat || start?.lng !== trip.start?.lng;
+      tx.update(trips).set({
+        start: start && { ...start, tz: timezoneAt(start) },
+        returnToStart: Boolean(start) && returnToStart,
+        ...(moved && { startLegs: [] }), // distances typed in for the old place
+        version: version + 1, updatedAt: Date.now(),
+      }).where(eq(trips.id, req.trip.id)).run();
+    });
+    audit(req, 'trip.start_updated', { tripId: req.trip.id });
+    return current(req);
+  });
 
   // --- days ------------------------------------------------------------------
   /** Unlocked stays that the day at `position` falls strictly inside of. */
@@ -204,9 +222,14 @@ export async function itineraryRoutes(app: FastifyInstance) {
   app.put('/trips/:tripId/legs/:fromId/:toId', editor, async (req) => {
     const { fromId, toId } = req.params as { fromId: string; toId: string };
     const leg = legUpdateSchema.parse(req.body);
-    const [from, to] = [findStop(db, req.trip.id, fromId), findStop(db, req.trip.id, toId)];
-    if (from.id === to.id || from.lat === null || to.lat === null) throw notFound();
-    db.insert(legs).values({ tripId: req.trip.id, fromId, toId, ...leg })
+    if (fromId === toId) throw notFound();
+    const trip = db.select().from(trips).where(eq(trips.id, req.trip.id)).get()!;
+    for (const id of [fromId, toId])
+      if (id === START_ID ? !trip.start : findStop(db, req.trip.id, id).lat === null) throw notFound();
+    if (fromId === START_ID || toId === START_ID) {
+      const other = trip.startLegs.filter((l) => (l.fromId === START_ID) !== (fromId === START_ID));
+      db.update(trips).set({ startLegs: [...other, { fromId, toId, ...leg }] }).where(eq(trips.id, req.trip.id)).run();
+    } else db.insert(legs).values({ tripId: req.trip.id, fromId, toId, ...leg })
       .onConflictDoUpdate({ target: [legs.fromId, legs.toId], set: leg }).run();
     audit(req, 'leg.updated', { tripId: req.trip.id, detail: { from: fromId, to: toId, mode: leg.mode } });
     return current(req);

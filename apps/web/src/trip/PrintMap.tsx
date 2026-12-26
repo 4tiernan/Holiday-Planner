@@ -1,4 +1,5 @@
-import type { Itinerary, Mode } from '@hp/shared';
+import { START_ID, type Itinerary, type Mode } from '@hp/shared';
+import { House } from 'lucide-react';
 import { LngLatBounds, Map as MapLibre, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { ErrorText, Loading } from '../components/ui.tsx';
 import { addLegLayers, legLines, locatedStops } from './mapData.ts';
 import { MODE_INFO } from './modes.tsx';
 
-interface Pin { id: string; number: number; stay: boolean; x: number; y: number; atX: number; atY: number }
+interface Pin { id: string; number: number | null; stay: boolean; x: number; y: number; atX: number; atY: number }
 
 /** Moves overlapping pins apart so every number can be read on paper. */
 function spread(pins: Pin[], w: number, h: number) {
@@ -42,6 +43,8 @@ export default function PrintMap({ itinerary, onReady }: { itinerary: Itinerary;
         pixelRatio: 3, fadeDuration: 0, canvasContextAttributes: { preserveDrawingBuffer: true },
       }));
       const bounds = new LngLatBounds();
+      const { start } = itinerary;
+      if (start) bounds.extend([start.lng, start.lat]);
       stops.forEach((s) => bounds.extend([s.lng, s.lat]));
       m.fitBounds(bounds, { padding: 55, maxZoom: 12, duration: 0 });
       timer = setTimeout(() => setError(new Error("The map is taking too long to load. Check your connection and reload the page")), 45_000);
@@ -53,7 +56,10 @@ export default function PrintMap({ itinerary, onReady }: { itinerary: Itinerary;
           const { clientWidth: w, clientHeight: h } = m.getContainer();
           setShot({
             src: m.getCanvas().toDataURL('image/png'),
-            w, h, pins: spread(stops.map((s) => { const { x, y } = m.project([s.lng, s.lat]); return { id: s.id, number: s.number, stay: s.kind === 'stay', x, y, atX: x, atY: y }; }), w, h),
+            w, h, pins: spread([
+              ...(start ? [{ id: START_ID, number: null, stay: false, lng: start.lng, lat: start.lat }] : []),
+              ...stops.map((s) => ({ id: s.id, number: s.number, stay: s.kind === 'stay', lng: s.lng, lat: s.lat })),
+            ].map(({ lng, lat, ...p }) => { const { x, y } = m.project([lng, lat]); return { ...p, x, y, atX: x, atY: y }; }), w, h),
           });
           setError(undefined);
           onReady();
@@ -77,13 +83,14 @@ export default function PrintMap({ itinerary, onReady }: { itinerary: Itinerary;
             <svg viewBox={`0 0 ${shot.w} ${shot.h}`} className="absolute inset-0 size-full" aria-hidden>
               {shot.pins.filter((p) => Math.hypot(p.x - p.atX, p.y - p.atY) > 4).map((p) => <g key={p.id}><line x1={p.x} y1={p.y} x2={p.atX} y2={p.atY} stroke="#17292b" strokeWidth="1.5" /><circle cx={p.atX} cy={p.atY} r="3" fill="#17292b" /></g>)}
             </svg>
-            {shot.pins.map((p) => <span key={p.id} className={`map-pin absolute -translate-1/2 ${p.stay ? 'map-pin-stay' : ''}`} style={{ left: `${(p.x / shot.w) * 100}%`, top: `${(p.y / shot.h) * 100}%` }}>{p.number}</span>)}
+            {shot.pins.map((p) => <span key={p.id} className={`map-pin absolute -translate-1/2 ${p.stay ? 'map-pin-stay' : p.number === null ? 'map-pin-start' : ''}`} style={{ left: `${(p.x / shot.w) * 100}%`, top: `${(p.y / shot.h) * 100}%` }}>{p.number ?? <House size={15} strokeWidth={2.5} aria-label="Start" />}</span>)}
           </>
         ) : <><div className="absolute inset-0"><div ref={box} className="size-full" /></div><div className="absolute inset-0 grid place-items-center bg-white"><Loading /></div></>}
         <span className="absolute right-1 bottom-0.5 bg-white/80 px-1 text-[9px]">OpenFreeMap © OpenMapTiles, data from OpenStreetMap</span>
       </div>
       <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs font-medium">
         {used.map((m) => <li key={m} className="flex items-center gap-2"><svg width="30" height="4" aria-hidden><line x1="0" y1="2" x2="30" y2="2" stroke={MODE_INFO[m].color} strokeWidth="4" strokeDasharray={MODE_INFO[m].dash?.map((d) => d * 4).join(' ')} /></svg>{MODE_INFO[m].label}</li>)}
+        {itinerary.start && <li className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-[#0f766e]" /> Start: {itinerary.start.name}</li>}
         <li className="flex items-center gap-1.5"><span className="size-3 rounded-full bg-[#17292b]" /> Day stop</li>
         <li className="flex items-center gap-1.5"><span className="size-3 rounded-sm bg-[#b45309]" /> Overnight stay</li>
       </ul>

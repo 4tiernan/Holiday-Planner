@@ -102,6 +102,28 @@ describe('schedule', () => {
     expect(late.stops.get('b')!.warnings.join()).toContain('after midnight');
   });
 
+  it('sets off from the start and comes back to it', () => {
+    const home = { name: 'Home', tz: AKL, returns: true };
+    const travel = (a: string, b: string) => (a === 'start' || b === 'start' ? 90 : 30);
+    const at = (ms: number | null) => toLocalInput(ms!, AKL);
+    const p = planTrip('2027-01-10', days(3), [stop('a', 'd1'), stop('hotel', 'd1', { kind: 'stay', nights: 2 })], travel, home);
+    expect(at(p.leaveAt)).toBe('2027-01-10T09:00');
+    expect(at(p.stops.get('a')!.arriveAt)).toBe('2027-01-10T10:30');
+    expect(p.legs.map((l) => `${l.dayId} ${l.fromId}>${l.toId}`)).toEqual(['d1 start>a', 'd1 a>hotel', 'd3 hotel>start']);
+    expect(at(p.backAt)).toBe('2027-01-12T10:30');
+    expect([...p.stops.keys()]).toEqual(['a', 'hotel']);
+
+    // A ticket decides when to leave; an hour is kept at an airport with only a departure time.
+    const early = planTrip('2027-01-10', days(1), [stop('tour', 'd1', { arriveAt: wallToUtc('2027-01-10T07:00', AKL) })], travel, home);
+    expect(at(early.leaveAt)).toBe('2027-01-10T05:30');
+    expect(early.stops.get('tour')!.warnings).toEqual([]);
+    const flight = planTrip('2027-01-10', days(1), [stop('airport', 'd1', { departAt: wallToUtc('2027-01-10T09:00', AKL) })], travel, { ...home, returns: false });
+    expect(at(flight.leaveAt)).toBe('2027-01-10T06:30');
+    expect(flight.stops.get('airport')!.warnings).toEqual([]);
+    expect(flight.backAt).toBeNull();
+    expect(planTrip('2027-01-10', days(2), [], travel, home)).toMatchObject({ legs: [], leaveAt: null, backAt: null });
+  });
+
   it('routes past stops that have no location', () => {
     const p = plan(1, [stop('a', 'd1'), stop('lunch', 'd1', { located: false }), stop('b', 'd1')], { 'a>b': 60 });
     expect(p.legs).toHaveLength(1);

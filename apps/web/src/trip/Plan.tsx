@@ -6,20 +6,21 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities';
 import { addDays, formatDuration, localDate, tzLabel, type Day, type Itinerary, type Leg, type Stop, type Weather } from '@hp/shared';
 import {
-  AlertTriangle, BedDouble, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Clock, GripVertical, Lock, MapPin, Paperclip, Pencil, Plus, Sun, X,
+  AlertTriangle, BedDouble, Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, Clock, GripVertical, House, Lock, MapPin, Paperclip, Pencil, Plus, Sun, X,
   type LucideIcon,
 } from 'lucide-react';
 import { Suspense, lazy, useEffect, useState } from 'react';
 import { Button, ErrorText, Loading } from '../components/ui.tsx';
 import { WEATHER_LABEL, formatDate, formatKm, formatShift, formatTime } from '../format.ts';
 import { CachedImage } from '../offline/files.tsx';
-import { useChange, useIsDesktop, useItinerary, useTrip, useWeather } from './data.ts';
+import { legEnd, useChange, useIsDesktop, useItinerary, useTrip, useWeather } from './data.ts';
 import { DaySheet, LegSheet } from './DayAndLegSheets.tsx';
 import { MODE_INFO } from './modes.tsx';
+import { StartSheet } from './StartSheet.tsx';
 import { StopSheet } from './StopSheet.tsx';
 
 const TripMap = lazy(() => import('./TripMap.tsx'));
-type Open = { kind: 'stop'; id: string } | { kind: 'new'; dayId: string } | { kind: 'day'; id: string } | { kind: 'leg'; leg: Leg } | null;
+type Open = { kind: 'stop'; id: string } | { kind: 'new'; dayId: string } | { kind: 'day'; id: string } | { kind: 'leg'; leg: Leg } | { kind: 'start' } | null;
 
 export function PlanView({ show }: { show: 'list' | 'map' }) {
   const { trip, canEdit } = useTrip();
@@ -67,6 +68,7 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
       {open?.kind === 'day' && it.days.some((d) => d.id === open.id) && (
         <DaySheet itinerary={it} day={it.days.find((d) => d.id === open.id)!} onClose={() => setOpen(null)} />
       )}
+      {open?.kind === 'start' && canEdit && <StartSheet start={it.start} onClose={() => setOpen(null)} />}
       {open?.kind === 'leg' && <LegSheet itinerary={it} leg={open.leg} onClose={() => setOpen(null)} />}
     </div>
   );
@@ -154,6 +156,7 @@ function DayList({ it, weather, selected, onOpen, onSelect }: {
         </div>
       )}
       <ErrorText error={change.error} />
+      <StartRow it={it} onOpen={onOpen} />
       <DndContext sensors={sensors} collisionDetection={closestCorners} onDragStart={(e) => setDragging(String(e.active.id))}
         onDragOver={onDragOver} onDragEnd={onDragEnd} onDragCancel={() => { setDragging(null); setOrder(orderOf(it)); }}>
         {it.days.map((day, i) => (
@@ -164,8 +167,30 @@ function DayList({ it, weather, selected, onOpen, onSelect }: {
         ))}
         <DragOverlay>{dragging && byId.has(dragging) ? <div className="rounded-2xl border-2 border-brand bg-card p-4 font-semibold shadow-xl">{byId.get(dragging)!.name}</div> : null}</DragOverlay>
       </DndContext>
+      {it.start?.backAt != null && (
+        <p className="mt-2 flex items-center gap-3 rounded-2xl border border-line bg-card p-3">
+          <House size={20} className="shrink-0 text-brand" aria-hidden />
+          <span className="min-w-0"><span className="block font-semibold break-words">Back at {it.start.name}</span><span className="block text-sm text-soft">{formatDate(localDate(it.start.backAt, it.start.tz), false)}, {formatTime(it.start.backAt, it.start.tz)}</span></span>
+        </p>
+      )}
       {canEdit && <Button kind="plain" className="mt-5 w-full" disabled={change.isPending} onClick={() => insertDay(it.days.length)}><Plus size={18} aria-hidden /> Add a day at the end</Button>}
     </div>
+  );
+}
+
+function StartRow({ it, onOpen }: { it: Itinerary; onOpen: (o: Open) => void }) {
+  const { canEdit } = useTrip();
+  const s = it.start;
+  if (!s) return canEdit ? <Button kind="plain" className="mb-2 w-full border-dashed" onClick={() => onOpen({ kind: 'start' })}><House size={18} aria-hidden /> Set where you start from</Button> : null;
+  return (
+    <button type="button" disabled={!canEdit} onClick={() => onOpen({ kind: 'start' })} aria-label={`Start: ${s.name}`} className="mb-2 flex w-full items-center gap-3 rounded-2xl border border-line bg-card p-3 text-left">
+      <House size={20} className="shrink-0 text-brand" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block font-semibold break-words">Start: {s.name}</span>
+        <span className="block text-sm text-soft">{s.leaveAt === null ? 'Add a stop to see when to leave' : `Leave ${formatDate(localDate(s.leaveAt, s.tz), false)}, ${formatTime(s.leaveAt, s.tz)}`}</span>
+      </span>
+      {canEdit && <Pencil size={16} className="shrink-0 text-soft" aria-hidden />}
+    </button>
   );
 }
 
@@ -206,7 +231,7 @@ function DaySection({ day, index, it, ids, byId, weather, selected, onOpen, onSe
           })}
         </ol>
       </SortableContext>
-      {back && <LegRow leg={back} label={`Back to ${byId.get(back.toId)?.name}`} onOpen={onOpen} />}
+      {back && <LegRow leg={back} label={`Back to ${legEnd(it, back.toId)?.name}`} onOpen={onOpen} />}
       {stay && stay.dayId !== day.id && <p className="mt-2 flex items-center gap-2 text-sm text-soft"><BedDouble size={16} aria-hidden /> Staying at {stay.name}</p>}
       {canEdit && <Button kind="plain" className="mt-2 w-full border-dashed" onClick={() => onOpen({ kind: 'new', dayId: day.id })}><Plus size={18} aria-hidden /> Add stop</Button>}
     </section>

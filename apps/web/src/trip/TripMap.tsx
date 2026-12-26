@@ -1,4 +1,4 @@
-import type { Itinerary, Mode } from '@hp/shared';
+import { START_ID, type Itinerary, type Mode } from '@hp/shared';
 import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -7,6 +7,8 @@ import { MODE_INFO } from './modes.tsx';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
 const BED = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 5v15M2 10h17a3 3 0 0 1 3 3v7M2 17h20M7 10v3"/></svg>';
+
+const HOUSE = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v11h14V10"/></svg>';
 
 export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary: Itinerary; selectedId: string | null; onSelect: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
@@ -17,6 +19,7 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
   select.current = onSelect;
 
   const stops = useMemo(() => locatedStops(itinerary), [itinerary]);
+  const { start } = itinerary;
   const lines = useMemo(() => legLines(itinerary, stops), [itinerary, stops]);
 
   useEffect(() => {
@@ -55,13 +58,22 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
       el.onclick = (e) => { e.stopPropagation(); select.current(s.id); };
       markers.current.set(s.id, new Marker({ element: el }).setLngLat([s.lng, s.lat]).addTo(map));
     }
-  }, [map, stops]);
+    if (start) {
+      const el = document.createElement('div');
+      el.className = 'map-pin map-pin-start';
+      el.setAttribute('role', 'img');
+      el.setAttribute('aria-label', `Start: ${start.name}`);
+      el.innerHTML = HOUSE; // fixed markup
+      markers.current.set(START_ID, new Marker({ element: el }).setLngLat([start.lng, start.lat]).addTo(map));
+    }
+  }, [map, stops, start]);
 
   // Frame the trip on opening and when places change, but not on every edit.
-  const places = stops.map((s) => `${s.lat},${s.lng}`).join(';');
+  const places = [...(start ? [start] : []), ...stops].map((s) => `${s.lat},${s.lng}`).join(';');
   useEffect(() => {
-    if (!map || !stops.length) return;
+    if (!map || !places) return;
     const bounds = new LngLatBounds();
+    if (start) bounds.extend([start.lng, start.lat]);
     stops.forEach((s) => bounds.extend([s.lng, s.lat]));
     map.fitBounds(bounds, { padding: { top: 110, bottom: 60, left: 50, right: 60 }, maxZoom: 12, duration: 0 });
     // eslint-disable-next-line

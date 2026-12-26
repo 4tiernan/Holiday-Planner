@@ -56,6 +56,7 @@
     background: #17292b; color: #fff; font: 700 13px/1 var(--font-sans); box-shadow: 0 1px 5px rgb(0 0 0 / 0.45);
   }
   .map-pin-stay { background: #b45309; border-radius: 9px; }
+  .map-pin-start { background: #0f766e; }
   .map-pin-selected { outline: 4px solid #fbbf24; z-index: 5; }
 }
 

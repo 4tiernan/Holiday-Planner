@@ -1,4 +1,4 @@
-import { decodePolyline, greatCircle, type Itinerary, type Stop } from '@hp/shared';
+import { START_ID, decodePolyline, greatCircle, type Itinerary, type Stop } from '@hp/shared';
 import { setWorkerUrl, type Map as MapLibre } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { MODE_INFO } from './modes.tsx';
@@ -8,7 +8,7 @@ export type Located = Stop & { lat: number; lng: number };
 
 /** Longitudes continue past 180 so a trip over the date line stays in one piece. */
 export function locatedStops(it: Itinerary): Located[] {
-  let prev: number | undefined;
+  let prev: number | undefined = it.start?.lng;
   return it.stops.filter((s): s is Located => s.lat !== null).map((s) => {
     const lng: number = prev === undefined ? s.lng : s.lng + Math.round((prev - s.lng) / 360) * 360;
     prev = lng;
@@ -17,13 +17,14 @@ export function locatedStops(it: Itinerary): Located[] {
 }
 
 export function legLines(it: Itinerary, stops: Located[]) {
-  const at = new Map(stops.map((s) => [s.id, s]));
+  const at = new Map<string, { lat: number; lng: number }>(stops.map((s) => [s.id, s]));
+  if (it.start) at.set(START_ID, it.start);
   const pairs = new Map(it.legs.map((l) => [[l.fromId, l.toId].sort().join(), l]));
   return {
     type: 'FeatureCollection' as const,
     features: [...pairs.values()].map((l) => {
       const [a, b] = [at.get(l.fromId)!, at.get(l.toId)!];
-      const line = l.polyline ? decodePolyline(l.polyline) : l.mode === 'fly' ? greatCircle(a, b) : [[a.lng, a.lat], [b.lng, b.lat]];
+      const line = l.polyline ? decodePolyline(l.polyline) : l.mode === 'fly' ? greatCircle(a, b) : [[a.lng, a.lat], [b.lng + Math.round((a.lng - b.lng) / 360) * 360, b.lat]];
       const shift = Math.round((a.lng - line[0]![0]!) / 360) * 360;
       return {
         type: 'Feature' as const, properties: { mode: l.mode },
