@@ -4,7 +4,7 @@ import { ZodError } from 'zod';
 import './types.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/index.ts';
-import { sessions } from './db/schema.ts';
+import { auditLog, sessions } from './db/schema.ts';
 import { randomToken } from './lib/crypto.ts';
 import { HttpError } from './lib/errors.ts';
 import { FileStore } from './lib/files.ts';
@@ -27,6 +27,8 @@ import { RatesService } from './services/rates.ts';
 import { RoutingService } from './services/routing.ts';
 import { TripEvents } from './services/trip-events.ts';
 import { WeatherService } from './services/weather.ts';
+
+const AUDIT_MS = 2 * 365 * 24 * 3_600_000;
 
 export interface AppOptions {
   config: Config;
@@ -94,6 +96,7 @@ export async function buildApp({
 
   const prune = () => {
     db.delete(sessions).where(lt(sessions.expiresAt, Date.now())).run();
+    db.delete(auditLog).where(lt(auditLog.at, Date.now() - AUDIT_MS)).run();
     cache.prune();
   };
   const timer = setInterval(prune, 3_600_000);

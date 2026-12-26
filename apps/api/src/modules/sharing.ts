@@ -102,6 +102,9 @@ export async function sharingRoutes(app: FastifyInstance) {
     const { role } = memberUpdateSchema.parse(req.body);
     db.transaction((tx) => {
       if (role !== 'owner') assertNotLastOwner(tx, req.trip.id, userId);
+      const before = tx.select().from(tripMembers).where(memberWhere(req.trip.id, userId)).get();
+      // Otherwise an old link could give someone back the access that was just taken away.
+      if (before && !roleAtLeast(role, before.role)) tx.delete(tripInvites).where(eq(tripInvites.tripId, req.trip.id)).run();
       const done = tx.update(tripMembers).set({ role }).where(memberWhere(req.trip.id, userId)).run();
       if (!done.changes) throw notFound();
     });
@@ -119,7 +122,7 @@ export async function sharingRoutes(app: FastifyInstance) {
       assertNotLastOwner(tx, req.trip.id, userId);
       tx.delete(tripMembers).where(memberWhere(req.trip.id, userId)).run();
       // Otherwise a removed person could walk straight back in with an old link.
-      if (!leaving) tx.delete(tripInvites).where(eq(tripInvites.tripId, req.trip.id)).run();
+      tx.delete(tripInvites).where(and(eq(tripInvites.tripId, req.trip.id), leaving ? eq(tripInvites.createdBy, userId) : undefined)).run();
     });
     audit(req, leaving ? 'trip.left' : 'trip.member_removed', { tripId: req.trip.id, detail: { member: userId } });
     return reply.code(204).send();

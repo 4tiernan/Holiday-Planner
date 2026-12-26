@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createReadStream, mkdirSync } from 'node:fs';
-import { rename, rm, writeFile } from 'node:fs/promises';
+import { rename, rm, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import exifReader from 'exif-reader';
 import sharp from 'sharp';
@@ -25,6 +25,9 @@ export function sniffImage(b: Buffer): ImageMime | null {
 const openImage = (b: Buffer) => sharp(b, { limitInputPixels: 120_000_000, failOn: 'error' });
 const imageWork = new Throttle(2);
 const badImage = () => new HttpError(400, 'bad_image', 'Use a JPEG, PNG or WebP picture');
+
+/** Left free so a disk full of uploads cannot stop the database from saving. */
+const RESERVE_BYTES = 1_000_000_000;
 
 const EXTENSIONS: Record<string, string[]> = {
   'application/pdf': ['pdf'], 'image/jpeg': ['jpg', 'jpeg'], 'image/png': ['png'], 'image/webp': ['webp'], 'text/plain': ['txt'],
@@ -53,7 +56,7 @@ function isPlainText(b: Buffer) {
 
 export class FileStore {
   private readonly root: string;
-  constructor(dataDir: string) {
+  constructor(dataDir: string, private readonly freeBytes = async (dir: string) => { const s = await statfs(dir); return s.bavail * s.bsize; }) {
     this.root = join(dataDir, 'files');
     for (const d of ['images', 'documents', 'photos']) mkdirSync(join(this.root, d), { recursive: true });
   }
@@ -65,6 +68,8 @@ export class FileStore {
   open = (path: string) => createReadStream(path);
 
   private async write(path: string, data: Buffer) {
+    if ((await this.freeBytes(this.root)) < RESERVE_BYTES + data.length)
+      throw new HttpError(507, 'storage_full', 'The server is almost out of storage space, so nothing more can be uploaded');
     await writeFile(`${path}.tmp`, data, { mode: 0o600 });
     await rename(`${path}.tmp`, path);
   }

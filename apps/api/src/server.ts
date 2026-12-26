@@ -9,7 +9,14 @@ import { randomToken } from './lib/crypto.ts';
 const config = loadConfig();
 const { db, sqlite } = openDb(join(config.dataDir, 'planner.db'));
 const setupCode = randomToken(12);
-const app = await buildApp({ config, db, setupCode, logger: { level: config.logLevel } });
+const app = await buildApp({
+  config, db, setupCode,
+  logger: {
+    level: config.logLevel,
+    // The part after "?" holds place searches and document names, which don't belong in a log.
+    serializers: { req: (r) => ({ method: r.method, url: r.url.split('?')[0], remoteAddress: r.socket?.remoteAddress }) },
+  },
+});
 
 await app.listen({ host: config.host, port: config.port });
 if (db.select({ n: count() }).from(users).get()!.n === 0)

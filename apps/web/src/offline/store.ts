@@ -88,6 +88,13 @@ export async function forgetTrip(tripId: string) {
   await d.delete('meta', `trip:${tripId}`);
   changed();
 }
+/** Someone removed from a trip should not keep reading it offline. */
+export async function forgetTripsExcept(ids: string[]) {
+  const d = await db();
+  const keys = [...(await d.getAllKeys('data', under('/trips/'))), ...(await d.getAllKeys('files', under('/trips/')))];
+  const gone = new Set(keys.map((k) => k.split('/')[2]!).filter((id) => !ids.includes(id)));
+  for (const id of gone) await forgetTrip(id);
+}
 export const getSavedTrip = async (tripId: string) => (await (await db()).get('meta', `trip:${tripId}`)) as SavedTrip | undefined;
 export async function putSavedTrip(tripId: string, info: SavedTrip) {
   if (owner) await (await db()).put('meta', info, `trip:${tripId}`);

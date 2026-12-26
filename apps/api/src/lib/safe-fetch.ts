@@ -125,12 +125,12 @@ async function decode(body: Buffer, encoding: string | undefined, maxOutputLengt
 
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', '#39': "'", '#x27': "'", '#38': '&', '#x26': '&' };
 
-/** Finds og:image (or twitter:image) without running or rendering anything from the page. */
+/** Finds og:image (or twitter:image) without running or rendering anything from the page. The patterns never rescan text, so a hostile page cannot stall the server. */
 export function findOgImage(html: string, base: string): string | null {
   const found = new Map<string, string>();
-  for (const [tag] of html.slice(0, 1_000_000).matchAll(/<meta\b[^>]{1,4000}>/gi)) {
+  for (const [tag] of html.slice(0, 1_000_000).matchAll(/<meta\b[^<>]{1,4000}>/gi)) {
     const attrs = Object.fromEntries(
-      [...tag.matchAll(/([a-z:]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map((m) => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '']),
+      [...tag.matchAll(/(?<![a-z:])([a-z:]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)].map((m) => [m[1]!.toLowerCase(), m[2] ?? m[3] ?? m[4] ?? '']),
     );
     const name = (attrs.property ?? attrs.name ?? '').toLowerCase();
     if (attrs.content && !found.has(name)) found.set(name, attrs.content);

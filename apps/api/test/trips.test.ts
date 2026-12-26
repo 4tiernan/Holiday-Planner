@@ -112,6 +112,22 @@ describe('permissions', () => {
     covered.add('GET /events'); // a stream that never ends; tested in itinerary.test.ts
     expect([...covered].sort()).toEqual([...new Set(registered)].sort());
 
+    // Owning some other trip must not help: every id has to belong to the trip in the address.
+    const own = (await outsider.request('POST', '/trips', { name: 'Mine', startDate: '2027-01-01' })).json().id;
+    for (const [method, path, body] of matrix.filter(([, p]) => /[0-9a-f-]{36}/.test(p)))
+      expect((await outsider.request(method, `/trips/${own}${path}`, body)).statusCode, `wrong trip ${method} ${path}`).toBe(404);
+    // The same goes for ids sent inside a request.
+    for (const [method, path, body, status] of [
+      ['POST', '/stops', { dayId: day, kind: 'visit', name: 'x' }, 404],
+      ['POST', '/packing', { name: 'x', assigneeId: p1 }, 400],
+      ['POST', '/expenses', { id: randomUUID(), ...expense }, 400],
+      ['POST', '/expenses', { ...expense, id: exp }, 409],
+      ['POST', '/payments', pay, 400],
+      ['POST', `/documents?name=b.txt&stopId=${stop}`, Buffer.from('hi'), 404],
+      ['POST', `/photos?stopId=${stop}`, png, 404],
+    ] as [string, string, unknown, number][])
+      expect((await outsider.request(method, `/trips/${own}${path}`, body)).statusCode, `wrong id in ${method} ${path}`).toBe(status);
+
     for (const [method, path, body, asViewer, asEditor] of matrix) {
       const url = `/trips/${trip}${path}`;
       expect((await outsider.request(method, url, body)).statusCode, `outsider ${method} ${path}`).toBe(404);
@@ -163,6 +179,20 @@ describe('invite links', () => {
     await owner.request('DELETE', `/trips/${trip}/members/${viewer.id}`);
     expect((await viewer.request('GET', `/trips/${trip}`)).statusCode).toBe(404);
     expect(await accept(c.token)).toBe(404);
+  });
+
+  it('cannot undo a lowered role, or outlive the owner who made them', async () => {
+    const { token } = await newInvite('editor');
+    await owner.request('PATCH', `/trips/${trip}/members/${editor.id}`, { role: 'viewer' });
+    expect((await editor.request('POST', '/invites/accept', { token })).statusCode).toBe(404);
+    expect((await editor.request('GET', `/trips/${trip}`)).json().role).toBe('viewer');
+
+    await owner.request('PATCH', `/trips/${trip}/members/${viewer.id}`, { role: 'owner' });
+    const kept = (await viewer.request('POST', `/trips/${trip}/invites`, { role: 'viewer' })).json().token;
+    const mine = (await newInvite('editor')).token;
+    await owner.request('DELETE', `/trips/${trip}/members/${owner.id}`);
+    expect((await owner.request('POST', '/invites/accept', { token: mine })).statusCode).toBe(404);
+    expect((await outsider.request('POST', '/invites/accept', { token: kept })).statusCode).toBe(200);
   });
 
   it('let a new person register without the general invite code', async () => {

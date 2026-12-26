@@ -1,10 +1,12 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FileStore } from '../src/lib/files.ts';
 import { findOgImage, isBlockedAddress, safeFetch } from '../src/lib/safe-fetch.ts';
 import { makeApp } from './helpers.ts';
 
@@ -97,9 +99,13 @@ describe('SSRF protection', () => {
   it('reads og:image safely', () => {
     expect(findOgImage(`<META content='https://x.test/a.jpg' property='og:image'>`, 'https://x.test')).toBe('https://x.test/a.jpg');
     expect(findOgImage('<p>nothing</p>', 'https://x.test')).toBeNull();
-    const started = Date.now();
-    findOgImage('<meta '.repeat(150_000), 'https://x.test');
-    expect(Date.now() - started).toBeLessThan(3000);
+    expect(findOgImage(`<meta property="og:title" content="a>b"><meta name=x content="1 < 2"><meta property="og:image" content="/b.png">`, 'https://x.test')).toBe('https://x.test/b.png');
+    // Pages built to make the search slow. Before the patterns were tightened these took over a second.
+    for (const hostile of ['<meta'.repeat(200_000), `<meta ${'a'.repeat(3900)}>`.repeat(250), `<meta ${'a '.repeat(1900)}>`.repeat(250), `<meta ${'a="'.repeat(1300)}>`.repeat(250)]) {
+      const started = Date.now();
+      findOgImage(hostile, 'https://x.test');
+      expect(Date.now() - started, hostile.slice(0, 12)).toBeLessThan(400);
+    }
   });
 });
 
@@ -125,6 +131,18 @@ describe('covers', () => {
     expect(files('images')).toHaveLength(2);
     await owner.request('DELETE', `${base}/stops/${stop}`);
     expect(files('images')).toHaveLength(0);
+  });
+});
+
+describe('storage', () => {
+  it('refuses uploads before the disk is full, leaving nothing behind', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hp-full-'));
+    const store = new FileStore(dir, async () => 500_000_000);
+    await expect(store.saveDocument(Buffer.from('x'))).rejects.toMatchObject({ statusCode: 507 });
+    const png = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer();
+    await expect(store.savePhoto(png)).rejects.toMatchObject({ statusCode: 507 });
+    await expect(store.saveCover(png)).rejects.toMatchObject({ statusCode: 507 });
+    expect(readdirSync(join(dir, 'files'), { recursive: true, withFileTypes: true }).filter((f) => f.isFile())).toEqual([]);
   });
 });
 

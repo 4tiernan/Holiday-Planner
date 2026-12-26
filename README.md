@@ -2,7 +2,7 @@
 
 A private, self-hosted trip planner for the family. It runs as one container on a Proxmox VM behind a Cloudflare Tunnel.
 
-**Status:** milestone 5 of 6. These work now:
+All planned features are built:
 
 - Accounts, two-factor sign-in, trips and sharing
 - Day-by-day itinerary with drag-and-drop, timezones, travel times and a live map
@@ -12,8 +12,6 @@ A private, self-hosted trip planner for the family. It runs as one container on 
 - Trip photos in a day-by-day memory book, and a ZIP export of the whole trip
 - Printable itinerary and overview map
 - Installable app that works without signal
-
-A final security review of every endpoint comes next.
 
 ## Using it without signal
 
@@ -151,6 +149,8 @@ You can point `OSRM_URL` and `PHOTON_URL` in `.env` at your own servers.
 - Passwords use Argon2id. Session and invite tokens are stored only as hashes, and two-factor secrets are encrypted.
 - State-changing requests must come from `APP_ORIGIN`.
 - Pictures fetched from a web address can only come from public internet addresses. The address is checked after DNS lookup and again on every redirect, and the picture is re-encoded.
-- Uploads are identified by their content, stored under random names, and always sent as downloads after a permission check.
+- Uploads are identified by their content, stored under random names, and sent only after a permission check. Documents are always sent as downloads, and photos are re-encoded without their location.
 - `CF-Connecting-IP` is believed only from `TRUSTED_PROXY_IPS`.
-- Sign-ins and trip changes are recorded in the `audit_log` table.
+- Sign-ins and trip changes are recorded in the `audit_log` table for two years.
+- Lowering someone's role or removing them cancels the trip's open invite links, so an old link can't restore their access.
+- Uploads stop while less than 1 GB of disk space is free, so the database can always save.

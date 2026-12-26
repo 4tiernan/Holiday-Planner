@@ -1,7 +1,7 @@
 import { allocate, convert, type Expense, type ExpenseInput, type Itinerary, type PackingItem } from '@hp/shared';
 import { useSyncExternalStore } from 'react';
 import { ApiError, api } from '../api.ts';
-import { db, forgetTrip, getData, putData, type Queued } from './store.ts';
+import { db, forgetTrip, forgetTripsExcept, getData, putData, type Queued } from './store.ts';
 
 // ------------------------------------------------------------------ connection
 interface Status { online: boolean; cachedAt: number | null; queue: Queued[] }
@@ -46,6 +46,7 @@ export async function load<T>(path: string, timeoutMs = 12_000): Promise<T> {
     const value = await api<T>('GET', path, undefined, AbortSignal.timeout(timeoutMs));
     wentOnline();
     await putData(path, value).catch(() => {}); // storage being full must not break the app
+    if (path === '/trips') await forgetTripsExcept((value as { id: string }[]).map((t) => t.id)).catch(() => {});
     return overlay(path, value);
   } catch (e) {
     const tripId = /^\/trips\/([\w-]+)$/.exec(path)?.[1];
