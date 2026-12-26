@@ -1,11 +1,11 @@
 import { START_ID, localDate, type Itinerary, type Mode, type Trip } from '@hp/shared';
 import { House } from 'lucide-react';
-import { LngLatBounds, Map as MapLibre, type GeoJSONSource } from 'maplibre-gl';
+import { Map as MapLibre, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useRef, useState } from 'react';
 import { ErrorText, Loading } from '../components/ui.tsx';
 import { formatDate } from '../format.ts';
-import { addLegLayers, legLines, locatedStops } from './mapData.ts';
+import { addLegLayers, legLines, locatedStops, tripBounds } from './mapData.ts';
 import { MODE_INFO } from './modes.tsx';
 import { Paper } from './Paper.tsx';
 
@@ -34,9 +34,9 @@ const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(mi
 
 /** Picks the way up that suits the trip's shape, and the biggest map that leaves room for the list below it. */
 function pageLayout(it: Itinerary) {
-  const at = [...(it.start ? [it.start] : []), ...locatedStops(it)];
-  const range = (v: number[]) => Math.max(...v) - Math.min(...v);
-  const wide = range(at.map((p) => p.lng)) > 1.2 * range(at.map((p) => (Math.asinh(Math.tan((p.lat * Math.PI) / 180)) * 180) / Math.PI));
+  const b = tripBounds(it);
+  const mapY = (lat: number) => (Math.asinh(Math.tan((lat * Math.PI) / 180)) * 180) / Math.PI;
+  const wide = b.getEast() - b.getWest() > 1.2 * (mapY(b.getNorth()) - mapY(b.getSouth()));
   const rows = Math.ceil(it.stops.length / (wide ? 4 : 3));
   // In millimetres: A4 inside its margins, less the heading, key and list.
   return wide ? { wide, w: 273, h: clamp(148 - rows * 9, 90, 130) } : { wide, w: 186, h: clamp(234 - rows * 9, 110, 200) };
@@ -58,11 +58,8 @@ export default function PrintMap({ trip, itinerary }: { trip: Trip; itinerary: I
         container: box.current!, style: 'https://tiles.openfreemap.org/styles/positron', interactive: false, attributionControl: false,
         pixelRatio: 3, fadeDuration: 0, canvasContextAttributes: { preserveDrawingBuffer: true },
       }));
-      const bounds = new LngLatBounds();
       const { start } = itinerary;
-      if (start) bounds.extend([start.lng, start.lat]);
-      stops.forEach((s) => bounds.extend([s.lng, s.lat]));
-      m.fitBounds(bounds, { padding: 40, maxZoom: 12, duration: 0 });
+      m.fitBounds(tripBounds(itinerary), { padding: 40, maxZoom: 12, duration: 0 });
       timer = setTimeout(() => setError(new Error("The map is taking too long to load. Check your connection and reload the page")), 45_000);
       m.on('load', () => {
         addLegLayers(m);

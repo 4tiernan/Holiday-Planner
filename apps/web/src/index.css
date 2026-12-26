@@ -67,7 +67,7 @@
 /* Paper is always white, whatever theme the screen is using. */
 .print-sheet {
   --c-bg: #fff; --c-card: #fff; --c-line: #bbb; --c-ink: #111; --c-soft: #444; --c-brand: #0f766e; --c-brand-ink: #fff; --c-tint: #eef6f4; --c-danger: #b42318;
-  background: #fff; color: #111; color-scheme: light;
+  color: #111; color-scheme: light;
 }
 @media print {
   body { background: #fff; }

@@ -1,8 +1,8 @@
 import { START_ID, type Itinerary, type Mode } from '@hp/shared';
-import { LngLatBounds, Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
+import { Map as MapLibre, Marker, NavigationControl, type GeoJSONSource } from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { addLegLayers, legLines, locatedStops } from './mapData.ts';
+import { addLegLayers, legLines, locatedStops, tripBounds } from './mapData.ts';
 import { MODE_INFO } from './modes.tsx';
 
 const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
@@ -72,10 +72,7 @@ export default function TripMap({ itinerary, selectedId, onSelect }: { itinerary
   const places = [...(start ? [start] : []), ...stops].map((s) => `${s.lat},${s.lng}`).join(';');
   useEffect(() => {
     if (!map || !places) return;
-    const bounds = new LngLatBounds();
-    if (start) bounds.extend([start.lng, start.lat]);
-    stops.forEach((s) => bounds.extend([s.lng, s.lat]));
-    map.fitBounds(bounds, { padding: { top: 110, bottom: 60, left: 50, right: 60 }, maxZoom: 12, duration: 0 });
+    map.fitBounds(tripBounds(itinerary), { padding: { top: 110, bottom: 60, left: 50, right: 60 }, maxZoom: 12, duration: 0 });
     // eslint-disable-next-line
   }, [map, places]);
 

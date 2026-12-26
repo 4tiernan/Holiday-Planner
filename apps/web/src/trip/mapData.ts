@@ -1,5 +1,5 @@
 import { START_ID, decodePolyline, greatCircle, type Itinerary, type Stop } from '@hp/shared';
-import { setWorkerUrl, type Map as MapLibre } from 'maplibre-gl';
+import { LngLatBounds, setWorkerUrl, type Map as MapLibre } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { MODE_INFO } from './modes.tsx';
 
@@ -32,6 +32,15 @@ export function legLines(it: Itinerary, stops: Located[]) {
       };
     }),
   };
+}
+
+/** Everything the map has to show: the stops, and the roads between them, which can go well outside the stops. */
+export function tripBounds(it: Itinerary) {
+  const stops = locatedStops(it);
+  const bounds = new LngLatBounds();
+  for (const p of [...(it.start ? [it.start] : []), ...stops]) bounds.extend([p.lng, p.lat]);
+  for (const f of legLines(it, stops).features) for (const [lng, lat] of f.geometry.coordinates) bounds.extend([lng!, lat!]);
+  return bounds;
 }
 
 export function addLegLayers(m: MapLibre) {
