@@ -1,5 +1,7 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
-import { useId } from 'react';
+import { formatDate, parseDate } from '@hp/shared';
+import { CalendarDays } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 const field = 'w-full min-h-11 rounded-xl border border-line bg-bg px-3 py-2 text-base text-ink placeholder:text-soft';
 
@@ -25,6 +27,53 @@ export function Input({ label, hint, error, className = '', ...p }: InputHTMLAtt
       <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
       <input id={id} aria-invalid={Boolean(error)} aria-describedby={hint || error ? `${id}-d` : undefined} data-autofocus={p.autoFocus || undefined} {...p} className={field} />
       {(error || hint) && <p id={`${id}-d`} className={`mt-1 text-sm ${error ? 'text-danger' : 'text-soft'}`}>{error ?? hint}</p>}
+    </div>
+  );
+}
+
+type DateBoxProps = { value: string; onChange: (date: string) => void; id?: string; 'aria-label'?: string; 'aria-invalid'?: boolean; 'aria-describedby'?: string };
+
+/**
+ * A required date, typed as dd/mm/yyyy. The browser's own date box follows the device's language, so it is
+ * only used for its calendar. `value` is yyyy-mm-dd, and `onChange` only ever gets whole dates.
+ */
+export function DateBox({ value, onChange, ...p }: DateBoxProps) {
+  const [text, setText] = useState(value && formatDate(value));
+  const [seen, setSeen] = useState(value);
+  const box = useRef<HTMLInputElement>(null);
+  const calendar = useRef<HTMLInputElement>(null);
+  const date = parseDate(text);
+  if (value !== seen) {
+    setSeen(value);
+    if (date !== value) setText(value && formatDate(value));
+  }
+  useEffect(() => box.current?.setCustomValidity(text && !date ? 'Enter a date as dd/mm/yyyy' : ''), [text, date]);
+  const change = (next: string) => {
+    setText(next);
+    const d = parseDate(next);
+    if (d) onChange(d);
+  };
+  // Phone number pads have no slash, so it is added as you type.
+  const slashes = (t: string) => t.replace(/^(\d{2})(?=\d|$)/, '$1/').replace(/^(\d{1,2}\/\d{2})(?=\d|$)/, '$1/');
+  return (
+    <div className="relative">
+      <input ref={box} type="text" inputMode="numeric" autoComplete="off" placeholder="dd/mm/yyyy" maxLength={10} required {...p} value={text}
+        onChange={(e) => change(e.target.value.length > text.length ? slashes(e.target.value).slice(0, 10) : e.target.value)} className={`${field} pr-11`} />
+      <input ref={calendar} type="date" tabIndex={-1} aria-hidden value={date ?? ''} onChange={(e) => e.target.value && change(formatDate(e.target.value))}
+        className="pointer-events-none absolute right-0 bottom-0 h-full w-11 opacity-0" />
+      <button type="button" aria-label="Open calendar" onClick={() => { try { calendar.current?.showPicker(); } catch { calendar.current?.click(); } }}
+        className="absolute inset-y-0 right-0 grid w-11 place-items-center text-soft"><CalendarDays size={18} aria-hidden /></button>
+    </div>
+  );
+}
+
+export function DateInput({ label, error, ...p }: DateBoxProps & { label: string; error?: string }) {
+  const id = useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-sm font-medium">{label}</label>
+      <DateBox {...p} id={id} aria-invalid={Boolean(error)} aria-describedby={error ? `${id}-d` : undefined} />
+      {error && <p id={`${id}-d`} className="mt-1 text-sm text-danger">{error}</p>}
     </div>
   );
 }

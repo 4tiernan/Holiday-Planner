@@ -31,6 +31,16 @@ Numbers on the map and in the list are the day number.
 
 Days in the next couple of weeks show a forecast. Later days show **Historical Avg**, which is what that time of year is usually like.
 
+## Today
+
+The **Today** tab is the one to open while you're away. It shows the current day in order: when to check out, when to leave, each stop, and where you're sleeping. Each stop has its confirmation number, the name it's booked under, check-in times, notes and documents, and a **Directions** button that opens Google Maps. Below that is a quick look at tomorrow and your emergency information.
+
+- **Next** and **Now** mark where you should be, going by the planned times.
+- The day changes at midnight where you are on the trip, even if your phone is still on home time.
+- Before the trip it counts down and shows the first day.
+
+It works without signal if you've [saved the trip](#without-signal). Directions needs a connection, or an offline map in Google Maps.
+
 ## Bookings
 
 Open a stop and choose its booking tab. You can record the status, confirmation number, check-in times, website, and **Booked under**, the name to give at the desk.

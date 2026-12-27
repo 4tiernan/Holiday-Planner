@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  dayName, decodePolyline, distanceKm, formatDaysDuration, greatCircle, legsOn, localDate, localTime, offsetMinutes, planTrip, toLocalInput, tzLabel, wallToUtc, type Leg, type PlanStart, type PlanStop, type Stop,
+  dayName, decodePolyline, distanceKm, formatDate, formatDaysDuration, greatCircle, legsOn, localDate, localTime, offsetMinutes, parseDate, planTrip, toLocalInput, tripToday, tzLabel, wallToUtc, type Itinerary, type Leg, type PlanStart, type PlanStop, type Stop,
 } from '@hp/shared';
 
 const BNE = 'Australia/Brisbane', SYD = 'Australia/Sydney', AKL = 'Pacific/Auckland', LAX = 'America/Los_Angeles';
@@ -23,6 +23,16 @@ describe('timezones', () => {
     expect(tzLabel(wallToUtc('2027-07-10T09:00', SYD), SYD)).toBe('AEST UTC+10');
     expect(tzLabel(wallToUtc('2027-01-10T09:00', AKL), AKL)).toBe('NZDT UTC+13');
     expect(tzLabel(wallToUtc('2027-01-10T09:00', 'Asia/Kathmandu'), 'Asia/Kathmandu')).toMatch(/UTC\+5:45$/);
+  });
+});
+
+describe('dates', () => {
+  it('shows and reads dd/mm/yyyy', () => {
+    expect(formatDate('2027-04-03')).toBe('03/04/2027');
+    expect(parseDate('03/04/2027')).toBe('2027-04-03');
+    expect(parseDate('3/4/2027')).toBe('2027-04-03');
+    expect(parseDate('29/02/2028')).toBe('2028-02-29');
+    for (const bad of ['', '29/02/2027', '31/04/2027', '04/13/2027', '00/01/2027', '03/04/27', '03/04/202', '2027-04-03']) expect(parseDate(bad)).toBeNull();
   });
 });
 
@@ -71,7 +81,7 @@ describe('schedule', () => {
     expect(p.stops.get('tour')!.arriveAt).toBe(locked);
     expect(p.stops.get('tour')!.warnings[0]).toContain('90 min after');
     const moved = plan(2, [stop('tour', 'd2', { arriveAt: locked })]);
-    expect(moved.stops.get('tour')!.warnings[0]).toContain('fixed arrival is on 2027-01-10');
+    expect(moved.stops.get('tour')!.warnings[0]).toContain('fixed arrival is on 10/01/2027, but this day is 11/01/2027');
   });
 
   it('gets flights across timezones right', () => {
@@ -177,5 +187,25 @@ describe('drives over several days', () => {
     expect(legsOn({ legs: [leg] }, 'd1')).toMatchObject([{ part: 1, of: 2, arrives: false, distanceKm: 150, durationMin: 120 }]);
     expect(legsOn({ legs: [leg] }, 'd2')).toMatchObject([{ part: 2, arrives: true }]);
     expect(legsOn({ legs: [leg] }, 'd3')).toEqual([]);
+  });
+});
+
+describe('today on a trip', () => {
+  const days = ['2027-01-10', '2027-01-11', '2027-01-12'].map((date, i) => ({ id: `d${i + 1}`, date }));
+  const at = (t: string, tz: string) => wallToUtc(t, tz);
+  const it_ = (stops: { arriveAt: number; tz: string }[], start: { tz: string } | null = null) => ({ days, stops, legs: [], start }) as unknown as Itinerary;
+
+  it('follows the place the travellers have reached, not the device', () => {
+    const trip = it_([{ arriveAt: at('2027-01-10T09:00', AKL), tz: AKL }, { arriveAt: at('2027-01-11T12:00', LAX), tz: LAX }], { tz: BNE });
+    // Still at home in Brisbane: 22:30 on the 9th, though it is already the 10th in Auckland.
+    expect(tripToday(trip, at('2027-01-09T22:30', BNE), AKL)).toEqual({ date: '2027-01-09', index: -1 });
+    expect(tripToday(trip, at('2027-01-10T23:30', AKL), LAX)).toEqual({ date: '2027-01-10', index: 0 });
+    // 20:00 on the 11th in Los Angeles is the 12th in Brisbane.
+    expect(tripToday(trip, at('2027-01-11T20:00', LAX), BNE)).toEqual({ date: '2027-01-11', index: 1 });
+    expect(tripToday(trip, at('2027-01-13T00:01', LAX), BNE)).toEqual({ date: '2027-01-13', index: -1 });
+  });
+  it('uses the device when the trip has no places', () => {
+    expect(tripToday(it_([]), at('2027-01-11T00:10', SYD), SYD).index).toBe(1);
+    expect(tripToday(it_([]), at('2027-01-11T00:10', SYD), LAX).index).toBe(0);
   });
 });

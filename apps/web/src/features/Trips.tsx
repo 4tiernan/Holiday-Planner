@@ -4,7 +4,7 @@ import { ChevronRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
-import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
+import { Button, Card, ErrorText, Input, Loading, DateInput } from '../components/ui.tsx';
 import { formatDate } from '../format.ts';
 import { load } from '../offline/net.ts';
 import { formValues } from './Auth.tsx';
@@ -46,6 +46,7 @@ export function Trips() {
 function NewTrip({ onCancel }: { onCancel: () => void }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const [startDate, setStartDate] = useState('');
   const create = useMutation({
     mutationFn: (v: Record<string, string>) => api<Trip>('POST', '/trips', v),
     onSuccess: (t) => {
@@ -56,9 +57,9 @@ function NewTrip({ onCancel }: { onCancel: () => void }) {
   const f = create.error instanceof ApiError ? create.error.fields : {};
   return (
     <Card title="New trip">
-      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => create.mutate(formValues(e))}>
+      <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => create.mutate({ ...formValues(e), startDate })}>
         <Input className="sm:col-span-2" label="Trip name" name="name" required maxLength={120} autoFocus placeholder="South Island road trip" error={f.name} />
-        <Input label="First day" name="startDate" type="date" required error={f.startDate} />
+        <DateInput label="First day" value={startDate} onChange={setStartDate} error={f.startDate} />
         <Input label="Number of days" name="days" type="number" inputMode="numeric" min={1} max={120} defaultValue={7} required hint="You can add or remove days later" error={f.days} />
         <Input className="sm:col-span-2" label="Trip currency" name="currency" defaultValue="AUD" required maxLength={3} hint="Costs are settled in this currency" error={f.currency} />
         <div className="flex flex-wrap items-center gap-3 sm:col-span-2">

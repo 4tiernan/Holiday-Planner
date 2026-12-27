@@ -18,6 +18,7 @@ import { MemoriesView } from './trip/Memories.tsx';
 import { MoneyView } from './trip/Money.tsx';
 import { PackingView } from './trip/Packing.tsx';
 import { PrintPage } from './trip/Print.tsx';
+import { TodayView } from './trip/Today.tsx';
 import { PlanView } from './trip/Plan.tsx';
 import { TripLayout } from './trip/TripLayout.tsx';
 import './index.css';
@@ -73,6 +74,7 @@ function App() {
       {user && (
         <Route path="/trips/:tripId" element={<TripLayout user={user} />}>
           <Route index element={<PlanView show="list" />} />
+          <Route path="today" element={<TodayView />} />
           <Route path="map" element={<PlanView show="map" />} />
           <Route path="documents" element={<DocumentsView />} />
           <Route path="expenses" element={<MoneyView />} />

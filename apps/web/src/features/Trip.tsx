@@ -5,13 +5,13 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError, api } from '../api.ts';
 import { InviteLink } from '../components/InviteLink.tsx';
-import { Button, Card, ErrorText, Input, Select, TextArea } from '../components/ui.tsx';
+import { Button, Card, ErrorText, Input, Select, TextArea, DateInput } from '../components/ui.tsx';
 import { formValues } from './Auth.tsx';
 import { load } from '../offline/net.ts';
 import { OfflineCard } from '../offline/OfflineCard.tsx';
 import { useTrip } from '../trip/data.ts';
+import { formatDay } from '../format.ts';
 
-const longDate = (ms: number) => new Date(ms).toLocaleDateString(undefined, { dateStyle: 'long' });
 const ROLE_LABEL: Record<Role, string> = { viewer: 'Can view', editor: 'Can edit', owner: 'Owner' };
 
 export function MoreView() {
@@ -80,7 +80,7 @@ function Details({ trip }: { trip: Trip }) {
     <Card title="Trip details">
       <form className="grid gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
         <Input className="sm:col-span-2" label="Trip name" value={draft.name} onChange={(e) => set({ name: e.target.value })} required maxLength={120} />
-        <Input label="First day" type="date" value={draft.startDate} onChange={(e) => set({ startDate: e.target.value })} required />
+        <DateInput label="First day" value={draft.startDate} onChange={(startDate) => set({ startDate })} />
         <Input label="Trip currency" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} required maxLength={3} />
         <div className="sm:col-span-2"><TextArea label="Notes" value={draft.notes} onChange={(notes) => set({ notes })} /></div>
         <div className="sm:col-span-2"><TextArea label="Emergency information" value={draft.emergencyInfo} onChange={(emergencyInfo) => set({ emergencyInfo })} /><p className="mt-1 text-sm text-soft">Insurance, doctors, contacts back home. Everyone on the trip can see it, and it's printed with the itinerary</p></div>
@@ -132,7 +132,7 @@ function People({ trip }: { trip: Trip }) {
           <li key={m.userId} className="flex flex-wrap items-center gap-2 py-2">
             <div className="min-w-32 flex-1">
               <p className="font-medium">{m.displayName}{m.userId === me.id && ' (you)'}</p>
-              {m.expiresAt !== null && <p className="text-sm text-soft">On this trip until {longDate(m.expiresAt)}</p>}
+              {m.expiresAt !== null && <p className="text-sm text-soft">On this trip until {formatDay(m.expiresAt)}</p>}
             </div>
             {isOwner && m.userId !== me.id ? (
               <>
@@ -195,10 +195,10 @@ function People({ trip }: { trip: Trip }) {
             <p className="text-sm text-soft"><strong>Add</strong> lasts until you remove them. If they don't have an account yet, you get a link to send them. With a <strong>temporary link</strong>, they can see the trip until it ends, and keep their account afterwards.</p>
           </form>
           {made && <InviteLink link={made.link} email={made.email} from={me.displayName} subject={`Join our trip: ${trip.name}`} intro={`I've shared our trip "${trip.name}" with you. Open this link to join:`}
-            note={`You can create an account there if you don't have one. The link works until ${longDate(made.expiresAt)}${made.permanent ? '' : ', and so does your access to the trip'}.`} />}
+            note={`You can create an account there if you don't have one. The link works until ${formatDay(made.expiresAt)}${made.permanent ? '' : ', and so does your access to the trip'}.`} />}
           {invites.data?.map((i) => (
             <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-              <span className="min-w-0 break-words">{i.permanent ? 'Invite' : 'Temporary link'} for {i.email} ({ROLE_LABEL[i.role].toLowerCase()}), expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+              <span className="min-w-0 break-words">{i.permanent ? 'Invite' : 'Temporary link'} for {i.email} ({ROLE_LABEL[i.role].toLowerCase()}), expires {formatDay(i.expiresAt)}</span>
               <Button kind="danger" onClick={() => { setMade(undefined); act.mutate({ method: 'DELETE', path: `/invites/${i.id}` }); }}>Revoke</Button>
             </div>
           ))}

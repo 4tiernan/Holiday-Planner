@@ -62,7 +62,7 @@ export function PlanView({ show }: { show: 'list' | 'map' }) {
           {!desktop && stop && (
             <button type="button" onClick={() => setOpen({ kind: 'stop', id: stop.id })} className="absolute inset-x-3 bottom-11 rounded-2xl border border-line bg-card p-4 text-left shadow-lg">
               <span className="block font-semibold">Day {stop.number}: {stop.name}</span>
-              <span className="text-sm text-soft">{formatDate(localDate(stop.arriveAt, stop.tz), false)}, {formatTime(stop.arriveAt, stop.tz)} · Tap for details</span>
+              <span className="text-sm text-soft">{formatDate(localDate(stop.arriveAt, stop.tz))}, {formatTime(stop.arriveAt, stop.tz)} · Tap for details</span>
             </button>
           )}
         </div>
@@ -183,7 +183,7 @@ function DayList({ it, weather, selected, onOpen, onSelect, expanded, setExpande
       {it.start?.backAt != null && (
         <p className="mt-2 flex items-center gap-3 rounded-2xl border border-line bg-card p-3">
           <House size={20} className="shrink-0 text-brand" aria-hidden />
-          <span className="min-w-0"><span className="block font-semibold break-words">Back at {it.start.name}</span><span className="block text-sm text-soft">{formatDate(localDate(it.start.backAt, it.start.tz), false)}, {formatTime(it.start.backAt, it.start.tz)}</span></span>
+          <span className="min-w-0"><span className="block font-semibold break-words">Back at {it.start.name}</span><span className="block text-sm text-soft">{formatDate(localDate(it.start.backAt, it.start.tz))}, {formatTime(it.start.backAt, it.start.tz)}</span></span>
         </p>
       )}
       {canEdit && <Button kind="plain" className="mt-5 w-full" disabled={change.isPending} onClick={() => insertDay(it.days.length)}><Plus size={18} aria-hidden /> Add a day at the end</Button>}
@@ -200,7 +200,7 @@ function StartRow({ it, onOpen }: { it: Itinerary; onOpen: (o: Open) => void }) 
       <House size={20} className="shrink-0 text-brand" aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block font-semibold break-words">Start: {s.name}</span>
-        <span className="block text-sm text-soft">{s.leaveAt === null ? 'Add a stop to see when to leave' : `Leave ${formatDate(localDate(s.leaveAt, s.tz), false)}, ${formatTime(s.leaveAt, s.tz)}`}</span>
+        <span className="block text-sm text-soft">{s.leaveAt === null ? 'Add a stop to see when to leave' : `Leave ${formatDate(localDate(s.leaveAt, s.tz))}, ${formatTime(s.leaveAt, s.tz)}`}</span>
       </span>
       {canEdit && <Pencil size={16} className="shrink-0 text-soft" aria-hidden />}
     </button>
@@ -228,7 +228,7 @@ function DaySection({ day, index, it, ids, byId, weather, selected, onOpen, onSe
     const drives = legs.filter((l) => l.leg.mode === 'drive');
     const warnings = stops.reduce((n, s) => n + s.warnings.length, 0);
     const summary = [
-      formatDate(day.date, false),
+      formatDate(day.date),
       drives.length > 0 && `${formatKm(drives.reduce((t, l) => t + l.distanceKm, 0))}, ${formatDuration(drives.reduce((t, l) => t + l.durationMin, 0))}`,
       stops.length > 0 ? `${stops.length} stop${stops.length > 1 ? 's' : ''}` : onTheWay[0] ? `Towards ${legEnd(it, onTheWay[0].leg.toId)?.name}` : back ? `Back to ${legEnd(it, back.leg.toId)?.name}` : !stay && 'Nothing planned',
     ].filter(Boolean).join(' · ');
@@ -324,15 +324,24 @@ function SortableStop({ stop, leg, weather, selected, onOpen, onSelect }: {
   );
 }
 
-const BOOKING = { booked: ['Booked', 'bg-tint text-brand'], not_booked: ['Not booked', 'bg-warn-tint text-warn'], not_needed: ['No booking needed', 'bg-bg text-soft'] } as const;
+export const BOOKING = { booked: ['Booked', 'bg-tint text-brand'], not_booked: ['Not booked', 'bg-warn-tint text-warn'], not_needed: ['No booking needed', 'bg-bg text-soft'] } as const;
 const WEATHER_ICON: Record<Weather['kind'], LucideIcon> = { clear: Sun, cloud: Cloud, fog: CloudFog, rain: CloudRain, snow: CloudSnow, storm: CloudLightning };
-const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium';
+export const chip = 'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium';
+
+export function WeatherChip({ weather: w }: { weather: Weather }) {
+  const Icon = WEATHER_ICON[w.kind];
+  return (
+    <span className={`${chip} bg-bg`}>
+      <Icon size={14} aria-label={WEATHER_LABEL[w.kind]} /> {Math.round(w.min)}–{Math.round(w.max)}°C
+      {w.rainChance !== null && ` · ${Math.round(w.rainChance)}% rain`}{w.source === 'average' && <span className="text-soft"> · Historical Avg</span>}
+    </span>
+  );
+}
 
 function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather }) {
   const { trip } = useTrip();
   const date = localDate(s.arriveAt, s.tz);
   const [status, look] = BOOKING[s.booking.status];
-  const Icon = w && WEATHER_ICON[w.kind];
   return (
     <>
       <span className="flex gap-3">
@@ -347,7 +356,7 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
             {s.arriveLocked ? <Lock size={13} aria-label="Fixed time" /> : <Clock size={13} className="text-soft" aria-hidden />}
             <span className="min-w-0 max-w-[calc(100%-1.5rem)]">
               {s.kind === 'stay'
-                ? <>Arrive {formatTime(s.arriveAt, s.tz)} · {s.nights} night{s.nights > 1 && 's'}, leave {formatDate(addDays(date, s.nights), false)}</>
+                ? <>Arrive {formatTime(s.arriveAt, s.tz)} · {s.nights} night{s.nights > 1 && 's'}, leave {formatDate(addDays(date, s.nights))}</>
                 : s.arriveAt === s.departAt ? <>{s.departLocked && 'Leave '}{formatTime(s.arriveAt, s.tz)}</>
                 : <>{formatTime(s.arriveAt, s.tz)} – {formatTime(s.departAt, s.tz)}</>}
             </span>
@@ -359,12 +368,7 @@ function StopSummary({ stop: s, weather: w }: { stop: Stop; weather?: Weather })
       </span>
       <span className="mt-1.5 flex flex-wrap gap-1.5 empty:hidden">
         {s.booking.status !== 'not_needed' && <span className={`${chip} ${look}`}>{status}{s.booking.status === 'booked' && s.booking.reference && ` · ${s.booking.reference}`}</span>}
-        {w && Icon && (
-          <span className={`${chip} bg-bg`}>
-            <Icon size={14} aria-label={WEATHER_LABEL[w.kind]} /> {Math.round(w.min)}–{Math.round(w.max)}°C
-            {w.rainChance !== null && ` · ${Math.round(w.rainChance)}% rain`}{w.source === 'average' && <span className="text-soft"> · Historical Avg</span>}
-          </span>
-        )}
+        {w && <WeatherChip weather={w} />}
         {s.tzShift && <span className={`${chip} bg-tint text-ink`}><Clock size={13} aria-hidden /> {tzLabel(s.arriveAt, s.tz)} ({formatShift(s.tzShift.minutes)}{s.tzShift.from ? ` from ${s.tzShift.from}` : ', clocks change'})</span>}
         {s.documentCount > 0 && <span className={`${chip} bg-bg`}><Paperclip size={13} aria-hidden /> {s.documentCount} document{s.documentCount > 1 && 's'}</span>}
       </span>

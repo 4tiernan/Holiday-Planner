@@ -8,6 +8,7 @@ import { Button, Card, ErrorText, Input, Loading } from '../components/ui.tsx';
 import { discardMine, myQueue, useNet } from '../offline/net.ts';
 import { forgetUser } from '../offline/user.ts';
 import { formValues } from './Auth.tsx';
+import { formatDay, formatMoment } from '../format.ts';
 
 export function Account() {
   const user = useOutletContext<User>();
@@ -62,7 +63,7 @@ function InvitePeople({ user }: { user: User }) {
           note="The link works once, for the next 7 days." />}
         {open.data?.map((i) => (
           <div key={i.id} className="flex items-center justify-between gap-3 text-sm">
-            <span className="min-w-0 break-words">{i.email}, not used yet, expires {new Date(i.expiresAt).toLocaleDateString()}</span>
+            <span className="min-w-0 break-words">{i.email}, not used yet, expires {formatDay(i.expiresAt)}</span>
             <Button kind="danger" onClick={() => revoke.mutate(i.id)}>Revoke</Button>
           </div>
         ))}
@@ -158,7 +159,7 @@ function Sessions() {
           <li key={s.id} className="flex items-center justify-between gap-3 py-3">
             <div className="min-w-0">
               <p className="font-medium">{device(s.userAgent)}{s.current && ' (this device)'}</p>
-              <p className="truncate text-sm text-soft">{s.ip} · last active {new Date(s.lastSeenAt).toLocaleString()}</p>
+              <p className="truncate text-sm text-soft">{s.ip} · last active {formatMoment(s.lastSeenAt)}</p>
             </div>
             {!s.current && <Button kind="danger" onClick={() => revoke.mutate(s.id)}>Sign out</Button>}
           </li>

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { roleAtLeast, type Trip, type User } from '@hp/shared';
-import { ArrowLeft, Backpack, FileText, Images, ListTree, Map as MapIcon, Menu, ReceiptText } from 'lucide-react';
+import { ArrowLeft, Backpack, CalendarCheck, FileText, Images, ListTree, Map as MapIcon, Menu, ReceiptText } from 'lucide-react';
 import { useEffect } from 'react';
 import { Link, NavLink, Outlet, useParams } from 'react-router';
 import { ApiError } from '../api.ts';
@@ -45,6 +45,7 @@ function Loaded({ trip, user }: { trip: Trip; user: User }) {
           <p className="truncate text-xs text-soft">From {formatDate(trip.startDate)}{trip.role === 'viewer' && ' · View only'}</p>
         </div>
         <nav aria-label="Trip" className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-card pb-[env(safe-area-inset-bottom)] lg:static lg:gap-1 lg:border-0 lg:pb-0">
+          <NavLink to={`${base}/today`} className={tab}><CalendarCheck size={20} aria-hidden /> Today</NavLink>
           <NavLink to={base} end className={tab}><ListTree size={20} aria-hidden /> Itinerary</NavLink>
           <NavLink to={`${base}/map`} className={(s) => `${tab(s)} lg:hidden`}><MapIcon size={20} aria-hidden /> Map</NavLink>
           <NavLink to={`${base}/expenses`} className={tab}><ReceiptText size={20} aria-hidden /> Expenses</NavLink>

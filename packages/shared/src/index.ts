@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { MODES, type Mode, type Point } from './geo.ts';
 import type { PlannedLeg, PlannedStop } from './schedule.ts';
 import type { Vehicle } from './money.ts';
-import { isTimeZone } from './time.ts';
+import { isTimeZone, localDate } from './time.ts';
 
 export const ROLES = ['viewer', 'editor', 'owner'] as const;
 export type Role = (typeof ROLES)[number];
@@ -266,6 +266,12 @@ export interface ItineraryStart extends TripStart { returns: boolean; leaveAt: n
 export function dayName(it: Pick<Itinerary, 'stops'>, day: Pick<Day, 'title' | 'stayId'>, index: number) {
   const name = day.title || it.stops.find((s) => s.id === day.stayId)?.name;
   return `Day ${index + 1}${name ? ` - ${name}` : ''}`;
+}
+/** Today's date where the travellers are by now, not where the device thinks it is. `index` is -1 outside the trip. */
+export function tripToday(it: Itinerary, now: number, deviceTz: string) {
+  const tz = it.stops.findLast((s) => s.arriveAt <= now)?.tz ?? it.start?.tz ?? it.stops[0]?.tz ?? deviceTz;
+  const date = localDate(now, tz);
+  return { date, index: it.days.findIndex((d) => d.date === date) };
 }
 /** The travel done on one day: all of a leg, or that day's share of a drive split over several. */
 export function legsOn(it: Pick<Itinerary, 'legs'>, dayId: string) {

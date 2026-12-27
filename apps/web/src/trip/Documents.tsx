@@ -71,7 +71,7 @@ export function UploadDocuments({ stopId }: { stopId?: string }) {
   );
 }
 
-export function DocumentList({ documents }: { documents: TripDocument[] }) {
+export function DocumentList({ documents, readOnly = false }: { documents: TripDocument[]; readOnly?: boolean }) {
   const { trip, canEdit } = useTrip();
   const refresh = useRefresh();
   const [preview, setPreview] = useState<TripDocument>();
@@ -94,7 +94,7 @@ export function DocumentList({ documents }: { documents: TripDocument[] }) {
             <button type="button" aria-pressed={saved.has(documentPath(trip.id, d.id))} aria-label={`Keep ${d.name} on this device`} title={saved.has(documentPath(trip.id, d.id)) ? 'Saved on this device for offline use' : 'Save on this device for offline use'}
               onClick={() => keep.mutate(documentPath(trip.id, d.id))} className={`${icon} ${saved.has(documentPath(trip.id, d.id)) ? 'bg-tint text-brand' : 'text-soft'}`}><CloudDownload size={18} aria-hidden /></button>
             <a aria-label={`Download ${d.name}`} href={`/api/trips/${trip.id}/documents/${d.id}/content`} className={`${icon} max-sm:hidden`}><Download size={18} aria-hidden /></a>
-            {canEdit && (
+            {canEdit && !readOnly && (
               <>
                 <button type="button" aria-pressed={d.editorsOnly} aria-label={`Editors only: ${d.name}`} title={d.editorsOnly ? 'Hidden from viewers' : 'Visible to viewers'} onClick={() => act.mutate({ method: 'PATCH', id: d.id, body: { editorsOnly: !d.editorsOnly } })} className={`${icon} ${d.editorsOnly ? 'bg-tint text-brand' : 'text-soft'}`}><Lock size={18} aria-hidden /></button>
                 <button type="button" aria-label={`Delete ${d.name}`} onClick={() => confirm(`Delete ${d.name}?`) && act.mutate({ method: 'DELETE', id: d.id })} className={`${icon} text-danger`}><Trash2 size={18} aria-hidden /></button>

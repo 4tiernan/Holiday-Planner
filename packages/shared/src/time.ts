@@ -54,6 +54,17 @@ export function wallToUtc(local: string, tz: string) {
 
 export const addDays = (date: string, n: number) =>
   new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+/** "2027-04-03" as people read it: 03/04/2027. */
+export const formatDate = (date: string) => date.split('-').reverse().join('/');
+/** The other way, from what someone typed. Null unless it is a whole, real date. */
+export function parseDate(text: string) {
+  const m = /^(\d{1,2})\/(\d{1,2})\/((?:19|20)\d\d)$/.exec(text.trim());
+  if (!m) return null;
+  const date = `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
+  const ms = Date.parse(`${date}T00:00:00Z`);
+  // 31/02 either fails to parse or rolls into March.
+  return !Number.isNaN(ms) && new Date(ms).toISOString().startsWith(date) ? date : null;
+}
 export const daysBetween = (a: string, b: string) =>
   Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 

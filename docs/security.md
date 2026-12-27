@@ -17,7 +17,7 @@ It is a personal project and comes with no warranty or support.
 
 ## Outside services
 
-All are free and need no key. The server, not your phone, contacts all of them except the map.
+All are free and need no key. The server, not your phone, contacts all of them except the map and Google Maps.
 
 | Service | Used for | What it receives |
 |---|---|---|
@@ -26,6 +26,7 @@ All are free and need no key. The server, not your phone, contacts all of them e
 | Photon | Place search | What you type in the search box, and your start location to the nearest 10 km or so |
 | Open-Meteo | Weather | Rounded coordinates and dates |
 | Frankfurter | Exchange rates | The two currencies and the date |
+| Google Maps | Only if you press **Directions** | Your device opens Google Maps with that stop's coordinates |
 
 You can point `OSRM_URL` and `PHOTON_URL` in `.env` at your own servers.
 

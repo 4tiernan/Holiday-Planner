@@ -1,4 +1,4 @@
-import { addDays, localDate, offsetMinutes, wallToUtc } from './time.ts';
+import { addDays, formatDate, localDate, offsetMinutes, wallToUtc } from './time.ts';
 
 export interface PlanDay { id: string; startTime: string }
 export interface PlanStop {
@@ -127,7 +127,7 @@ export function planTrip(
       if (s.arriveAt !== null) {
         arriveAt = s.arriveAt;
         const onDate = localDate(arriveAt, s.tz);
-        if (onDate !== dates[i]) warnings.push(`The fixed arrival is on ${onDate}, but this day is ${dates[i]}`);
+        if (onDate !== dates[i]) warnings.push(`The fixed arrival is on ${formatDate(onDate)}, but this day is ${formatDate(dates[i]!)}`);
         else if (earliest !== undefined && earliest > arriveAt + MIN)
           warnings.push(`You would arrive about ${Math.round((earliest - arriveAt) / MIN)} min after the fixed time`);
       } else {

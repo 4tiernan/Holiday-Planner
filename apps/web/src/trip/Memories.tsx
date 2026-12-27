@@ -5,7 +5,7 @@ import { Suspense, lazy, useState } from 'react';
 import { api, upload } from '../api.ts';
 import { Sheet } from '../components/Sheet.tsx';
 import { Button, ErrorText, Loading, Select } from '../components/ui.tsx';
-import { formatDate, formatTime } from '../format.ts';
+import { formatDate, formatMoment } from '../format.ts';
 import { CachedImage } from '../offline/files.tsx';
 import { useItinerary, usePhotos, useTrip } from './data.ts';
 
@@ -28,7 +28,7 @@ export function MemoriesView() {
         if (!stops.length) return null;
         return (
           <section key={d.id} className="mt-10">
-            <h2 className="border-b border-line pb-2 text-2xl font-bold">{dayName(it, d, i)} <span className="text-base font-normal text-soft">{formatDate(d.date, false)}</span></h2>
+            <h2 className="border-b border-line pb-2 text-2xl font-bold">{dayName(it, d, i)} <span className="text-base font-normal text-soft">{formatDate(d.date)}</span></h2>
             {d.notes && <p className="mt-3 whitespace-pre-wrap">{d.notes}</p>}
             {stops.map((s) => (
               <article key={s.id} id={`memory-${s.id}`} className="scroll-mt-4 pt-5">
@@ -118,7 +118,7 @@ function Viewer({ photo, stops, onClose, previous, next, go }: { photo: Photo; s
   const tz = stops.find((s) => s.id === photo.stopId)?.tz ?? stops[0]?.tz ?? 'UTC';
   const arrow = 'grid size-11 place-items-center rounded-full border border-line disabled:opacity-30';
   return (
-    <Sheet title={photo.takenAt ? `${new Date(photo.takenAt).toLocaleDateString(undefined, { dateStyle: 'medium', timeZone: tz })}, ${formatTime(photo.takenAt, tz)}` : 'Photo'} onClose={onClose} wide>
+    <Sheet title={photo.takenAt ? formatMoment(photo.takenAt, tz) : 'Photo'} onClose={onClose} wide>
       <CachedImageFull base={base} photo={photo} />
       <div className="mt-3 flex items-center gap-2">
         <button type="button" aria-label="Previous photo" disabled={!previous} onClick={() => go(previous!)} className={arrow}><ChevronLeft size={20} aria-hidden /></button>

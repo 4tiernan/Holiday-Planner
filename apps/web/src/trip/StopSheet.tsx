@@ -4,7 +4,7 @@ import { ExternalLink, ImagePlus, MapPin, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { api, upload } from '../api.ts';
 import { Sheet } from '../components/Sheet.tsx';
-import { Button, ErrorText, Input, Select, TextArea } from '../components/ui.tsx';
+import { Button, ErrorText, Input, Select, TextArea, DateBox } from '../components/ui.tsx';
 import { formatDate } from '../format.ts';
 import { useChange, useDocuments, useTrip } from './data.ts';
 import { DocumentList, UploadDocuments } from './Documents.tsx';
@@ -97,11 +97,11 @@ function DetailsForm({ itinerary, stop, dayId, version, onSaved, onClose }: {
           </div>
         )}
         <Input label="Name" value={d.name} required maxLength={160} onChange={(e) => set({ name: e.target.value })} />
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-[2fr_1fr] sm:grid-cols-2 gap-3">
           <div>
             <span className="mb-1 block text-sm font-medium">Day</span>
             <Select label="Day" value={d.dayId} onChange={(e) => set({ dayId: e.target.value })} className="w-full">
-              {itinerary.days.map((x, i) => <option key={x.id} value={x.id}>Day {i + 1}, {formatDate(x.date, false)}</option>)}
+              {itinerary.days.map((x, i) => <option key={x.id} value={x.id}>Day {i + 1}, {formatDate(x.date)}</option>)}
             </Select>
           </div>
           {d.kind === 'stay'
@@ -131,12 +131,18 @@ function DetailsForm({ itinerary, stop, dayId, version, onSaved, onClose }: {
 }
 
 function LockedTime({ label, value, guess, onChange }: { label: string; value: string | null; guess: string; onChange: (v: string | null) => void }) {
+  const [date = '', time = ''] = value?.split('T') ?? [];
   return (
     <div>
       <label className="flex min-h-11 items-center gap-3 text-sm font-medium">
         <input type="checkbox" checked={value !== null} onChange={(e) => onChange(e.target.checked ? guess : null)} className="size-5 accent-brand" /> {label}
       </label>
-      {value !== null && <input type="datetime-local" aria-label={label} required value={value} onChange={(e) => onChange(e.target.value)} className="min-h-11 w-full rounded-xl border border-line bg-bg px-3 text-base" />}
+      {value !== null && (
+        <div className="grid grid-cols-2 gap-2">
+          <DateBox aria-label={`${label}: date`} value={date} onChange={(d) => onChange(`${d}T${time}`)} />
+          <input type="time" aria-label={`${label}: time`} required value={time} onChange={(e) => onChange(`${date}T${e.target.value}`)} className="min-h-11 w-full rounded-xl border border-line bg-bg px-3 text-base" />
+        </div>
+      )}
     </div>
   );
 }

@@ -110,7 +110,7 @@ export default function PrintMap({ trip, itinerary }: { trip: Trip; itinerary: I
         {itinerary.stops.map((s) => (
           <li key={s.id} className="flex break-inside-avoid gap-[1.5mm] pb-[1.5mm]">
             <span className={`map-pin print-pin shrink-0 ${s.kind === 'stay' ? 'map-pin-stay' : ''}`}><span className="sr-only">Day </span>{s.number}</span>
-            <span className="min-w-0 break-words"><b className="block font-semibold">{s.name}</b><span className="text-soft">{formatDate(localDate(s.arriveAt, s.tz), false)}{s.kind === 'stay' && `, ${s.nights} night${s.nights > 1 ? 's' : ''}`}</span></span>
+            <span className="min-w-0 break-words"><b className="block font-semibold">{s.name}</b><span className="text-soft">{formatDate(localDate(s.arriveAt, s.tz))}{s.kind === 'stay' && `, ${s.nights} night${s.nights > 1 ? 's' : ''}`}</span></span>
           </li>
         ))}
       </ol>

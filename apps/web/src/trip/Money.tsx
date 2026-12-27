@@ -7,7 +7,7 @@ import { ArrowRight, Fuel, Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../api.ts';
 import { Sheet } from '../components/Sheet.tsx';
-import { Button, Card, ErrorText, Input, Loading, Select } from '../components/ui.tsx';
+import { Button, Card, ErrorText, Input, Loading, Select, DateInput } from '../components/ui.tsx';
 import { formatDate, formatKm } from '../format.ts';
 import { act } from '../offline/net.ts';
 import { useItinerary, useMoney, useParticipants, useTrip } from './data.ts';
@@ -79,7 +79,7 @@ export function MoneyView() {
           {money.data.payments.length > 0 && (
             <ul className="mt-3 border-t border-line pt-2 text-sm">
               {money.data.payments.map((p) => (
-                <li key={p.id} className="flex items-center gap-2"><span className="flex-1">{name(p.fromId)} paid {name(p.toId)} {cash(p.amount)}, {formatDate(p.date, false)}</span>
+                <li key={p.id} className="flex items-center gap-2"><span className="flex-1">{name(p.fromId)} paid {name(p.toId)} {cash(p.amount)}, {formatDate(p.date)}</span>
                   {canEdit && <button type="button" aria-label="Delete this payment" className="grid size-11 place-items-center text-soft" onClick={() => confirm('Delete this payment?') && change.mutate({ method: 'DELETE', path: `/payments/${p.id}` })}><Trash2 size={16} aria-hidden /></button>}
                 </li>
               ))}
@@ -214,7 +214,7 @@ function ExpenseSheet({ expense, stopId, people, stops, meId, onClose }: { expen
           <Input label="What for" required maxLength={160} value={d.description} placeholder="Dinner in Tekapo" onChange={(e) => set({ description: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
             {field('Paid by', <Select label="Paid by" className="w-full" value={d.paidBy} onChange={(e) => set({ paidBy: e.target.value })}>{people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</Select>)}
-            <Input label="Date" type="date" required value={d.date} onChange={(e) => set({ date: e.target.value })} />
+            <DateInput label="Date" value={d.date} onChange={(date) => set({ date })} />
             {field('Category', <Select label="Category" className="w-full" value={d.category} onChange={(e) => set({ category: e.target.value })}>{CATEGORIES.map((c) => <option key={c} value={c}>{LABEL[c]}</option>)}</Select>)}
             {field('Stop', <Select label="Stop" className="w-full" value={d.stopId} onChange={(e) => set({ stopId: e.target.value })}><option value="">None</option>{stops.map((s) => <option key={s.id} value={s.id}>Day {s.number}: {s.name}</option>)}</Select>)}
           </div>

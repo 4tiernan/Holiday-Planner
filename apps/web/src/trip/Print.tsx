@@ -4,7 +4,7 @@ import { BedDouble } from 'lucide-react';
 import { Suspense, lazy, type ReactNode } from 'react';
 import { useParams } from 'react-router';
 import { ErrorText, Loading } from '../components/ui.tsx';
-import { formatDate, formatKm, formatShift, formatTime } from '../format.ts';
+import { formatClock, formatDate, formatKm, formatShift, formatTime } from '../format.ts';
 import { load } from '../offline/net.ts';
 import { legEnd, useItinerary } from './data.ts';
 import { MODE_INFO } from './modes.tsx';
@@ -22,8 +22,6 @@ export function PrintPage() {
   return <Suspense fallback={<Loading />}><PrintMap trip={trip.data} itinerary={it.data} /></Suspense>;
 }
 
-/** "14:00", as typed into a booking, the way other times are shown. */
-const clockTime = (t: string) => formatTime(Date.parse(`2000-01-01T${t}:00Z`), 'UTC');
 const nights = (s: Stop) => `${s.nights} night${s.nights > 1 ? 's' : ''}`;
 const distance = (km: number, min: number) => `${formatKm(km)}, ${formatDuration(min)}`;
 
@@ -43,7 +41,7 @@ function Travel({ l, children }: { l: DayLeg; children?: ReactNode }) {
 
 function BookingLines({ stop }: { stop: Stop }) {
   const b = stop.booking;
-  const facts = [b.reference, b.bookedUnder && `under ${b.bookedUnder}`, b.checkIn && `check in from ${clockTime(b.checkIn)}`, b.checkOut && `check out by ${clockTime(b.checkOut)}`].filter(Boolean);
+  const facts = [b.reference, b.bookedUnder && `under ${b.bookedUnder}`, b.checkIn && `check in from ${formatClock(b.checkIn)}`, b.checkOut && `check out by ${formatClock(b.checkOut)}`].filter(Boolean);
   const tag = 'mr-1.5 inline-block rounded-[2pt] border px-1 text-[7.5pt] leading-[1.35] font-bold';
   return (
     <>
@@ -102,7 +100,7 @@ function Overview({ it }: { it: Itinerary }) {
           return (
             <tr key={d.id} className="break-inside-avoid border-b border-line align-top">
               <td className="w-[11mm] py-[0.8mm] font-bold tabular-nums">{i + 1}</td>
-              <td className="w-[25mm] py-[0.8mm] pr-[3mm] whitespace-nowrap">{formatDate(d.date, false)}</td>
+              <td className="w-[25mm] py-[0.8mm] pr-[3mm] whitespace-nowrap">{formatDate(d.date)}</td>
               <td className="py-[0.8mm] pr-[3mm]">{stay?.name ?? (goesHome(it, d) ? `Back at ${it.start?.name}` : '–')}</td>
               <td className="w-[58mm] py-[0.8mm]">{[...byMode].filter(([, t]) => t.min >= 1).map(([m, t]) => `${MODE_INFO[m].label} ${distance(t.km, t.min)}`).join('; ') || '–'}</td>
             </tr>
@@ -127,7 +125,7 @@ function DayBlock({ it, day, index }: { it: Itinerary; day: Day; index: number }
     <section className={`grid grid-cols-[24mm_1fr] gap-x-[3mm] border-t border-ink pt-[2mm] pb-[4mm] ${stops.length <= 8 ? 'break-inside-avoid' : ''}`}>
       <div>
         <h2 className="text-[13pt] leading-tight font-bold">Day {index + 1}</h2>
-        <p className="text-[9pt]">{formatDate(day.date, false)}</p>
+        <p className="text-[9pt]">{formatDate(day.date)}</p>
       </div>
       <div className="min-w-0">
         <h3 className="break-after-avoid text-[11.5pt] leading-tight font-bold">
@@ -136,7 +134,7 @@ function DayBlock({ it, day, index }: { it: Itinerary; day: Day; index: number }
         {day.title && stay && stay.dayId !== day.id && <p>Overnight at {stay.name}</p>}
         {day.notes && <p className="mt-[1mm] whitespace-pre-wrap">{day.notes}</p>}
         <div className="mt-[1mm]">
-          {leaving.map((s) => <Row key={s.id} time={s.booking.checkOut && clockTime(s.booking.checkOut)}>Check out of {s.name}{s.booking.checkOut && ' by this time'}</Row>)}
+          {leaving.map((s) => <Row key={s.id} time={s.booking.checkOut && formatClock(s.booking.checkOut)}>Check out of {s.name}{s.booking.checkOut && ' by this time'}</Row>)}
           {index === 0 && start && start.leaveAt !== null && <Row time={formatTime(start.leaveAt, start.tz)}>Leave {start.name}{start.address && `, ${start.address}`}</Row>}
           {stops.map((s) => {
             const leg = legs.find((l) => l.leg.toId === s.id && !l.leg.isReturn && l.arrives);
@@ -144,7 +142,7 @@ function DayBlock({ it, day, index }: { it: Itinerary; day: Day; index: number }
               <div key={s.id} className="break-inside-avoid">
                 {leg && <Travel l={leg} />}
                 <Row time={<>{formatTime(s.arriveAt, s.tz)}{s.kind === 'visit' && s.departAt > s.arriveAt && <span className="block text-[8.5pt] font-normal text-soft">to {formatTime(s.departAt, s.tz)}</span>}</>}>
-                  <p><b>{s.name}</b>{s.kind === 'stay' && ` · ${nights(s)}, until ${formatDate(addDays(day.date, s.nights), false)}`}</p>
+                  <p><b>{s.name}</b>{s.kind === 'stay' && ` · ${nights(s)}, until ${formatDate(addDays(day.date, s.nights))}`}</p>
                   {s.address && <p className="text-soft">{s.address}</p>}
                   {s.tzShift && <p>Local time is {tzLabel(s.arriveAt, s.tz)}: {formatShift(s.tzShift.minutes)}{s.tzShift.from ? ` from ${s.tzShift.from}` : ', clocks change'}</p>}
                   <BookingLines stop={s} />
@@ -155,7 +153,7 @@ function DayBlock({ it, day, index }: { it: Itinerary; day: Day; index: number }
           })}
           {legs.filter((l) => !l.arrives).map((l) => <Travel key={l.leg.toId} l={l}> towards {legEnd(it, l.leg.toId)?.name}</Travel>)}
           {back && <Travel l={back}> back to {legEnd(it, back.leg.toId)?.name}</Travel>}
-          {back?.leg.toId === START_ID && start?.backAt != null && <Row time={formatTime(start.backAt, start.tz)}>Back at {start.name}{localDate(start.backAt, start.tz) !== day.date && `, ${formatDate(localDate(start.backAt, start.tz), false)}`}</Row>}
+          {back?.leg.toId === START_ID && start?.backAt != null && <Row time={formatTime(start.backAt, start.tz)}>Back at {start.name}{localDate(start.backAt, start.tz) !== day.date && `, ${formatDate(localDate(start.backAt, start.tz))}`}</Row>}
           {empty && <p className="py-[1mm] text-soft">Nothing planned{stay ? '' : ' yet'}</p>}
         </div>
       </div>

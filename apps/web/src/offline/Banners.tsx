@@ -1,6 +1,7 @@
 import { CloudOff, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { discard, myQueue, useNet } from './net.ts';
+import { formatMoment } from '../format.ts';
 
 const row = 'flex items-center gap-2 px-4 py-2 text-sm font-medium';
 
@@ -14,7 +15,7 @@ export function Banners() {
       {!online && (
         <p className={`${row} bg-warn-tint text-warn`}>
           <CloudOff size={16} className="shrink-0" aria-hidden />
-          <span>Offline Mode — Showing Cached Trip{cachedAt && `, saved ${new Date(cachedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}`}{waiting > 0 && `. ${waiting} change${waiting > 1 ? 's' : ''} will sync later`}</span>
+          <span>Offline Mode — Showing Cached Trip{cachedAt && `, saved ${formatMoment(cachedAt)}`}{waiting > 0 && `. ${waiting} change${waiting > 1 ? 's' : ''} will sync later`}</span>
         </p>
       )}
       {mine.filter((q) => q.error).map((q) => (
